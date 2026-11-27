@@ -1,0 +1,270 @@
+"use client";
+
+import { useState, useEffect } from "react";
+import { useRouter } from "next/navigation";
+import { PlayerSelector } from "@/components/player-selector";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Separator } from "@/components/ui/separator";
+import { toast } from "sonner";
+import { LogOut, Info, Save, Loader2, Palette, Check, Plus } from "lucide-react";
+import {
+  ACCENT_PRESETS,
+  DEFAULT_ACCENT,
+  getStoredAccent,
+  storeAccent,
+  applyAccent,
+  normalizeHex,
+} from "@/lib/accent";
+import { clearLibraryCache } from "@/lib/library-cache";
+import { useFileStore } from "@/lib/store";
+
+interface SettingsClientProps {
+  initialPlayerProtocol: string;
+}
+
+export function SettingsClient({ initialPlayerProtocol }: SettingsClientProps) {
+  const router = useRouter();
+  const [playerProtocol, setPlayerProtocol] = useState(initialPlayerProtocol);
+  const [customTemplate, setCustomTemplate] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [accentHex, setAccentHex] = useState(DEFAULT_ACCENT);
+  const [customHex, setCustomHex] = useState(DEFAULT_ACCENT);
+
+  useEffect(() => {
+    let cancelled = false;
+    Promise.resolve().then(() => {
+      if (cancelled) return;
+      const saved = localStorage.getItem("relay-player-protocol");
+      const savedTemplate = localStorage.getItem("relay-custom-template");
+      if (saved && !initialPlayerProtocol) setPlayerProtocol(saved);
+      if (savedTemplate) setCustomTemplate(savedTemplate);
+
+      const storedAccent = getStoredAccent();
+      setAccentHex(storedAccent);
+      setCustomHex(storedAccent);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialPlayerProtocol]);
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      localStorage.setItem("relay-player-protocol", playerProtocol);
+      if (customTemplate) {
+        localStorage.setItem("relay-custom-template", customTemplate);
+      }
+
+      const res = await fetch("/api/auth/settings", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ playerProtocol }),
+      });
+      if (!res.ok) {
+        throw new Error("Save failed");
+      }
+
+      toast.success("Preferences saved");
+      router.refresh();
+    } catch {
+      toast.error("Failed to save preferences");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await clearLibraryCache();
+      useFileStore.getState().clearCache();
+
+      await fetch("/api/auth/logout", { method: "POST" });
+      toast.success("Logged out");
+      router.push("/login");
+      router.refresh();
+    } catch {
+      toast.error("Logout failed");
+    }
+  };
+
+  const handleSetAccent = (hex: string) => {
+    const normalized = normalizeHex(hex);
+    if (!normalized) {
+      toast.error("Invalid hex color");
+      return;
+    }
+    setAccentHex(normalized);
+    setCustomHex(normalized);
+    applyAccent(normalized);
+    storeAccent(normalized);
+    toast.success("Theme accent updated");
+  };
+
+  return (
+    <div className="mx-auto w-full max-w-3xl px-4 py-6 md:px-6 md:py-8 space-y-6">
+      <div>
+        <h1 className="text-2xl font-display font-bold tracking-tight">Settings</h1>
+        <p className="text-sm text-muted-foreground mt-1">
+          Customize your playback and appearance preferences
+        </p>
+      </div>
+
+      <Separator />
+
+      <PlayerSelector
+        value={playerProtocol}
+        onChange={setPlayerProtocol}
+        customTemplate={customTemplate}
+        onCustomTemplateChange={setCustomTemplate}
+      />
+
+      <div className="flex justify-end">
+        <Button onClick={handleSave} disabled={isSaving} className="gap-2 cursor-pointer" id="save-settings">
+          {isSaving ? <Loader2 size={16} className="animate-spin" /> : <Save size={16} />}
+          {isSaving ? "Saving..." : "Save preferences"}
+        </Button>
+      </div>
+
+      <Separator />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Palette size={18} className="text-primary" />
+            Theme Accent
+          </CardTitle>
+          <CardDescription>
+            Pick the accent color used across the app
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {ACCENT_PRESETS.map((preset) => {
+              const active = accentHex === preset.hex;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  title={preset.label}
+                  onClick={() => handleSetAccent(preset.hex)}
+                  className={`relative w-9 h-9 rounded-full transition-all duration-200 cursor-pointer ${
+                    active
+                      ? "ring-2 ring-foreground ring-offset-2 ring-offset-background scale-110"
+                      : "ring-1 ring-border/60 hover:scale-110"
+                  }`}
+                  style={{ backgroundColor: preset.hex }}
+                  aria-label={`Set accent to ${preset.label}`}
+                >
+                  {active && (
+                    <Check
+                      size={16}
+                      className="absolute inset-0 m-auto text-white drop-shadow"
+                    />
+                  )}
+                </button>
+              );
+            })}
+
+            <label
+              className={`relative w-9 h-9 rounded-full cursor-pointer transition-all duration-200 ${
+                !ACCENT_PRESETS.some((p) => p.hex === accentHex)
+                  ? "ring-2 ring-foreground ring-offset-2 ring-offset-background scale-110"
+                  : "ring-1 ring-border/60 hover:scale-110"
+              }`}
+              style={{
+                background:
+                  "conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #8b5cf6, #ec4899, #ef4444)",
+              }}
+              title="Custom color"
+            >
+              <span className="absolute inset-0 flex items-center justify-center rounded-full bg-background/30">
+                <Plus size={14} className="text-foreground" />
+              </span>
+              <input
+                type="color"
+                value={accentHex}
+                onChange={(e) => handleSetAccent(e.target.value)}
+                className="absolute inset-0 opacity-0 cursor-pointer"
+                aria-label="Pick custom accent color"
+              />
+            </label>
+          </div>
+
+          <div className="flex items-end gap-2">
+            <div className="flex-1 space-y-1.5">
+              <label
+                htmlFor="custom-accent-hex"
+                className="text-xs text-muted-foreground"
+              >
+                Custom hex
+              </label>
+              <Input
+                id="custom-accent-hex"
+                placeholder="#8b5cf6"
+                value={customHex}
+                onChange={(e) => setCustomHex(e.target.value)}
+                className="font-mono"
+              />
+            </div>
+            <Button
+              type="button"
+              onClick={() => handleSetAccent(customHex)}
+              className="gap-1.5 cursor-pointer"
+            >
+              <Check size={14} />
+              Set
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+
+      <Separator />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg">Session</CardTitle>
+          <CardDescription>
+            Sign out from this browser and clear your local library cache
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <Button
+            variant="destructive"
+            onClick={handleLogout}
+            className="gap-2 cursor-pointer"
+            id="settings-logout"
+          >
+            <LogOut size={16} />
+            Log out
+          </Button>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-lg flex items-center gap-2">
+            <Info size={18} />
+            About
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground space-y-2">
+          <p>
+            <strong className="text-foreground">Relay</strong> — Curated private streaming library
+          </p>
+          <p>
+            Browse, download, copy direct links, request titles, and track watch progress across movies and series.
+          </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

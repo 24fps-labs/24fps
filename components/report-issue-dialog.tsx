@@ -1,0 +1,172 @@
+"use client";
+
+import { useState } from "react";
+import { Flag, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { ISSUE_CATEGORIES, type IssueCategory } from "@/lib/db/schema";
+import { safeParseJson, cleanErrorMessage } from "@/lib/utils";
+
+const CATEGORY_LABELS: Record<IssueCategory, string> = {
+  playback_failure: "Playback Failure",
+  audio_subtitle: "Audio / Subtitle Issue",
+  wrong_metadata: "Wrong Metadata / Poster",
+  buffering: "Slow / Buffering",
+  other: "Other Issue",
+};
+
+interface ReportIssueDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  mediaId?: number | null;
+  fileId?: number | null;
+  mediaLabel?: string;
+  onSuccess?: () => void;
+}
+
+export function ReportIssueDialog({
+  open,
+  onOpenChange,
+  mediaId = null,
+  fileId = null,
+  mediaLabel,
+  onSuccess,
+}: ReportIssueDialogProps) {
+  const [category, setCategory] = useState<IssueCategory>(
+    mediaId || fileId ? "playback_failure" : "other"
+  );
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setIsSubmitting(true);
+    try {
+      const res = await fetch("/api/issues", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          category,
+          title,
+          description,
+          media_id: mediaId,
+          file_id: fileId,
+        }),
+      });
+      const { ok, error } = await safeParseJson(res, "Failed to submit issue report");
+      if (!ok) {
+        toast.error("Report failed", { description: cleanErrorMessage(error) });
+        return;
+      }
+
+      toast.success("Issue reported", {
+        description: "Administrators have been notified.",
+      });
+      setTitle("");
+      setDescription("");
+      onOpenChange(false);
+      onSuccess?.();
+    } catch {
+      toast.error("Network error while submitting report");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md bg-background/95 backdrop-blur-xl border-border/60">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <Flag size={16} className="text-primary" />
+            Report an Issue
+          </DialogTitle>
+          {mediaLabel && (
+            <DialogDescription className="truncate">
+              Tagged media: <span className="text-foreground font-medium">{mediaLabel}</span>
+            </DialogDescription>
+          )}
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+          <div className="space-y-1.5">
+            <label htmlFor="issue-category" className="text-xs font-medium text-muted-foreground">
+              Category
+            </label>
+            <select
+              id="issue-category"
+              value={category}
+              onChange={(e) => setCategory(e.target.value as IssueCategory)}
+              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              disabled={isSubmitting}
+            >
+              {ISSUE_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat}>
+                  {CATEGORY_LABELS[cat]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="issue-title" className="text-xs font-medium text-muted-foreground">
+              Summary
+            </label>
+            <Input
+              id="issue-title"
+              placeholder="e.g. Audio out of sync or link broken"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              minLength={3}
+              maxLength={160}
+              required
+              disabled={isSubmitting}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label htmlFor="issue-description" className="text-xs font-medium text-muted-foreground">
+              Details
+            </label>
+            <textarea
+              id="issue-description"
+              placeholder="Describe what happened..."
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              minLength={10}
+              maxLength={2000}
+              rows={4}
+              required
+              disabled={isSubmitting}
+              className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-ring resize-none"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => onOpenChange(false)}
+              disabled={isSubmitting}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={isSubmitting} className="gap-2">
+              {isSubmitting && <Loader2 size={14} className="animate-spin" />}
+              Submit Report
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
