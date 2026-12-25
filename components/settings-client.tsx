@@ -34,7 +34,7 @@ import {
   applyAccent,
   normalizeHex,
 } from "@/lib/accent";
-import { RELAY_THEMES, getThemePreset, type RelayThemeId } from "@/lib/themes";
+import { APP_THEMES, getThemePreset, type AppThemeId } from "@/lib/themes";
 import { usernameSchema, passwordSchema } from "@/lib/auth-utils";
 import { useFileStore } from "@/lib/store";
 import { safeParseJson, cleanErrorMessage } from "@/lib/utils";
@@ -78,8 +78,8 @@ export function SettingsClient({
     hydrateTheme();
     Promise.resolve().then(() => {
       if (cancelled) return;
-      const saved = localStorage.getItem("relay-player-protocol");
-      const savedTemplate = localStorage.getItem("relay-custom-template");
+      const saved = localStorage.getItem("24fps-player-protocol");
+      const savedTemplate = localStorage.getItem("24fps-custom-template");
       if (saved && !initialPlayerProtocol) setPlayerProtocol(saved);
       if (savedTemplate) setCustomTemplate(savedTemplate);
 
@@ -108,9 +108,9 @@ export function SettingsClient({
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      localStorage.setItem("relay-player-protocol", playerProtocol);
+      localStorage.setItem("24fps-player-protocol", playerProtocol);
       if (customTemplate) {
-        localStorage.setItem("relay-custom-template", customTemplate);
+        localStorage.setItem("24fps-custom-template", customTemplate);
       }
 
       const res = await fetch("/api/auth/settings", {
@@ -131,7 +131,7 @@ export function SettingsClient({
     }
   };
 
-  const handleSetTheme = (nextTheme: RelayThemeId) => {
+  const handleSetTheme = (nextTheme: AppThemeId) => {
     setTheme(nextTheme);
     if (!customAccent) {
       setCustomHex(getThemePreset(nextTheme).accent);
@@ -515,7 +515,7 @@ export function SettingsClient({
             </CardHeader>
             <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0 space-y-5">
               <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
-                {RELAY_THEMES.map((preset) => {
+                {APP_THEMES.map((preset) => {
                   const active = theme === preset.id;
                   return (
                     <button

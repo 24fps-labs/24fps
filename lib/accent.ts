@@ -1,4 +1,4 @@
-export const ACCENT_STORAGE_KEY = "relay-accent";
+export const ACCENT_STORAGE_KEY = "24fps-accent";
 
 export interface AccentPreset {
   id: string;

@@ -52,19 +52,19 @@ describe("Auth redirects, play tokens & library ETag security", () => {
   test("validateETag returns 304 for matching single or multi-value If-None-Match", () => {
     const etag = 'W/"lib-1-abc123"';
 
-    const hitSingle = new NextRequest("https://relay.example.com/api/library/movies", {
+    const hitSingle = new NextRequest("https://24fps.example.com/api/library/movies", {
       headers: { "if-none-match": etag },
     });
     const resSingle = validateETag(hitSingle, etag);
     expect(resSingle?.status).toBe(304);
     expect(resSingle?.headers.get("etag")).toBe(etag);
 
-    const hitList = new NextRequest("https://relay.example.com/api/library/movies", {
+    const hitList = new NextRequest("https://24fps.example.com/api/library/movies", {
       headers: { "if-none-match": `W/"old", ${etag}` },
     });
     expect(validateETag(hitList, etag)?.status).toBe(304);
 
-    const miss = new NextRequest("https://relay.example.com/api/library/movies", {
+    const miss = new NextRequest("https://24fps.example.com/api/library/movies", {
       headers: { "if-none-match": 'W/"lib-1-different"' },
     });
     expect(validateETag(miss, etag)).toBeNull();

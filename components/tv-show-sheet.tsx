@@ -385,7 +385,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
         const isConn = !msg || /fetch|network|refused/i.test(msg);
         toast.error("Syncplay launch failed", {
           description: isConn
-            ? "Ensure Relay Aemond is running and syncplay.conf is configured."
+            ? "Ensure Aemond is running and syncplay.conf is configured."
             : cleanErrorMessage(msg),
         });
       }

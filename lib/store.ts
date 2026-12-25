@@ -4,11 +4,11 @@ import {
   applyTheme,
   getStoredTheme,
   storeTheme,
-  type RelayThemeId,
+  type AppThemeId,
 } from "@/lib/themes";
 
-const CONTINUE_WATCHING_COLLAPSED_KEY = "relay-continue-watching-collapsed";
-const VIEW_MODE_KEY = "relay-view-mode";
+const CONTINUE_WATCHING_COLLAPSED_KEY = "24fps-continue-watching-collapsed";
+const VIEW_MODE_KEY = "24fps-view-mode";
 const ACTIVE_TAB_KEY = "webdoma_activeTab";
 
 export type LibraryTab = "movies" | "tv";
@@ -40,7 +40,7 @@ interface UiStoreState {
   activeTab: LibraryTab;
   selectedShowId: number | null;
   isNavScrolled: boolean;
-  theme: RelayThemeId;
+  theme: AppThemeId;
   viewMode: "grid" | "list";
   searchQuery: string;
   continueWatchingCollapsed: boolean;
@@ -48,7 +48,7 @@ interface UiStoreState {
   hydrateActiveTab: () => void;
   setSelectedShowId: (id: number | null) => void;
   setIsNavScrolled: (scrolled: boolean) => void;
-  setTheme: (theme: RelayThemeId) => void;
+  setTheme: (theme: AppThemeId) => void;
   hydrateTheme: () => void;
   setViewMode: (mode: "grid" | "list") => void;
   hydrateViewMode: () => void;

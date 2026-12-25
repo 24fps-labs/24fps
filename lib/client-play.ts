@@ -80,7 +80,7 @@ export async function launchPlayback(params: {
       const isConnError = !msg || /fetch|failed to fetch|network|refused/i.test(msg);
       toast.error("Local daemon connection failed", {
         description: isConnError
-          ? "Ensure Relay Aemond is running on port 9070 on your machine."
+          ? "Ensure Aemond is running on port 9070 on your machine."
           : cleanErrorMessage(msg),
       });
       return { ok: false, error: "Local daemon connection failed" };

@@ -1,7 +1,7 @@
-<h1 align="center">Relay</h1>
+<h1 align="center">24fps</h1>
 
 <p align="center">
-  The viewer client for Relay, a curated Movies &amp; TV web app where we maintain media for the world.
+  A curated Movies &amp; TV web app where we maintain media for the world.
 </p>
 
 <p align="center">
@@ -12,11 +12,11 @@
 </p>
 
 <p align="center">
-  <img src="./preview_1.png" alt="Relay movies catalog grid" width="100%" />
+  <img src="./preview_1.png" alt="24fps movies catalog grid" width="100%" />
 </p>
 
 <p align="center">
-  <img src="./preview_2.png" alt="Relay movie detail bottom sheet over blurred catalog" width="100%" />
+  <img src="./preview_2.png" alt="24fps movie detail bottom sheet over blurred catalog" width="100%" />
 </p>
 
 ## Quick Start (Local Development)
@@ -33,7 +33,7 @@ bun run dev
 
 | Variable | Purpose |
 | :--- | :--- |
-| `DATABASE_URL` | PostgreSQL (Neon) connection string shared with the Relay admin service |
+| `DATABASE_URL` | PostgreSQL (Neon) connection string shared with the 24fps admin service |
 | `SESSION_SECRET` | Secret used to encrypt `iron-session` cookies and sign playback tokens |
 | `TMDB_API_KEY` | TMDB API key for title request search and backdrop fallback |
 | `TB_SB_ANON_KEY` | Anon key used for media backend authentication |

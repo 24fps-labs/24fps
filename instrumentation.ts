@@ -10,7 +10,7 @@ export async function register() {
         logLevel: logger.level,
         runtime: typeof Bun !== "undefined" ? `bun/${Bun.version}` : `node/${process.version}`,
       },
-      "Relay User server initialized"
+      "24fps server initialized"
     );
   }
 }

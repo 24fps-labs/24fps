@@ -31,7 +31,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { clearLibraryCache } from "@/lib/library-cache";
 import { useFileStore, type LibraryTab } from "@/lib/store";
-import { RELAY_THEMES } from "@/lib/themes";
+import { APP_THEMES } from "@/lib/themes";
 import { cn } from "@/lib/utils";
 
 interface TopNavbarProps {
@@ -560,7 +560,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                   role="radiogroup"
                   aria-label="Theme"
                 >
-                  {RELAY_THEMES.map((preset) => {
+                  {APP_THEMES.map((preset) => {
                     const active = mounted && theme === preset.id;
                     return (
                       <button

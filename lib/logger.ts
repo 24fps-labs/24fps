@@ -290,7 +290,7 @@ export interface CreateLoggerOptions {
 
 export function createLogger(options: CreateLoggerOptions = {}): Logger {
   const pinoOptions: LoggerOptions = {
-    name: options.name ?? "relay-user",
+    name: options.name ?? "24fps-user",
     level: resolveLogLevel(options.level),
     timestamp: pino.stdTimeFunctions.isoTime,
     redact: {
@@ -324,10 +324,10 @@ export function createLogger(options: CreateLoggerOptions = {}): Logger {
 }
 
 const globalForLogger = globalThis as unknown as {
-  __relayUserLogger?: Logger;
+  __24fpsUserLogger?: Logger;
 };
 
-export const logger: Logger = (globalForLogger.__relayUserLogger ??= createLogger());
+export const logger: Logger = (globalForLogger.__24fpsUserLogger ??= createLogger());
 
 export function getComponentLogger(
   component: string,

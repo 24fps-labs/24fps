@@ -1,9 +1,9 @@
-export const THEME_STORAGE_KEY = "relay-theme";
+export const THEME_STORAGE_KEY = "24fps-theme";
 
-export type RelayThemeId = "obsidian" | "midnight" | "screening" | "slate";
+export type AppThemeId = "obsidian" | "midnight" | "screening" | "slate";
 
-export interface RelayThemePreset {
-  id: RelayThemeId;
+export interface AppThemePreset {
+  id: AppThemeId;
   label: string;
   description: string;
   bg: string;
@@ -12,7 +12,7 @@ export interface RelayThemePreset {
   accent: string;
 }
 
-export const RELAY_THEMES: RelayThemePreset[] = [
+export const APP_THEMES: AppThemePreset[] = [
   {
     id: "obsidian",
     label: "Obsidian",
@@ -51,33 +51,33 @@ export const RELAY_THEMES: RelayThemePreset[] = [
   },
 ];
 
-export const DEFAULT_THEME_ID: RelayThemeId = "obsidian";
+export const DEFAULT_THEME_ID: AppThemeId = "obsidian";
 
-export function isRelayThemeId(value: string | null | undefined): value is RelayThemeId {
-  return RELAY_THEMES.some((t) => t.id === value);
+export function isAppThemeId(value: string | null | undefined): value is AppThemeId {
+  return APP_THEMES.some((t) => t.id === value);
 }
 
-export function getThemePreset(id: RelayThemeId): RelayThemePreset {
-  return RELAY_THEMES.find((t) => t.id === id) ?? RELAY_THEMES[0];
+export function getThemePreset(id: AppThemeId): AppThemePreset {
+  return APP_THEMES.find((t) => t.id === id) ?? APP_THEMES[0];
 }
 
-export function applyTheme(id: RelayThemeId): void {
+export function applyTheme(id: AppThemeId): void {
   if (typeof document === "undefined") return;
   document.documentElement.dataset.theme = id;
   document.documentElement.classList.add("dark");
 }
 
-export function getStoredTheme(): RelayThemeId {
+export function getStoredTheme(): AppThemeId {
   if (typeof window === "undefined") return DEFAULT_THEME_ID;
   try {
     const stored = localStorage.getItem(THEME_STORAGE_KEY);
-    return isRelayThemeId(stored) ? stored : DEFAULT_THEME_ID;
+    return isAppThemeId(stored) ? stored : DEFAULT_THEME_ID;
   } catch {
     return DEFAULT_THEME_ID;
   }
 }
 
-export function storeTheme(id: RelayThemeId): void {
+export function storeTheme(id: AppThemeId): void {
   if (typeof window === "undefined") return;
   try {
     localStorage.setItem(THEME_STORAGE_KEY, id);

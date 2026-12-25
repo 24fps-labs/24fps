@@ -38,7 +38,7 @@ describe("Pino structured logger and credential scrubbing", () => {
     expect(lines).toHaveLength(1);
     const entry = lines[0];
     expect(entry.level).toBe(30);
-    expect(entry.name).toBe("relay-user");
+    expect(entry.name).toBe("24fps-user");
     expect(typeof entry.time).toBe("string");
     expect(entry.userId).toBe(42);
     expect(entry.fileId).toBe(99);
@@ -68,7 +68,7 @@ describe("Pino structured logger and credential scrubbing", () => {
           },
         },
         headers: {
-          cookie: "relay-user-session=encrypted",
+          cookie: "24fps-user-session=encrypted",
           authorization: "Bearer secret-bearer",
         },
       },
@@ -85,7 +85,7 @@ describe("Pino structured logger and credential scrubbing", () => {
     expect(rawOutput).not.toContain("jwt-refresh-secret");
     expect(rawOutput).not.toContain("cdn.torbox.app");
     expect(rawOutput).not.toContain("deep-secret");
-    expect(rawOutput).not.toContain("relay-user-session=encrypted");
+    expect(rawOutput).not.toContain("24fps-user-session=encrypted");
     expect(rawOutput).not.toContain("secret-bearer");
 
     const entry = dest.parseLines()[0];
@@ -105,7 +105,7 @@ describe("Pino structured logger and credential scrubbing", () => {
 
     const rootCause = Object.assign(
       new Error(
-        "Request failed for https://api.themoviedb.org/3/search/movie?api_key=TMDB_SECRET_99&query=dune with postgresql://admin:dbpass@ep-db.neon.tech/relay"
+        "Request failed for https://api.themoviedb.org/3/search/movie?api_key=TMDB_SECRET_99&query=dune with postgresql://admin:dbpass@ep-db.neon.tech/24fps"
       ),
       {
         code: "23505",
@@ -172,13 +172,13 @@ describe("Pino structured logger and credential scrubbing", () => {
   });
 
   test("createRouteLogger attaches route, method, and reqId", () => {
-    const req = new Request("https://relay.example.com/api/cdn-link", {
+    const req = new Request("https://24fps.example.com/api/cdn-link", {
       method: "POST",
       headers: { "x-request-id": "req-abc-123" },
     });
     const child = createRouteLogger("/api/cdn-link", req);
     expect(child.bindings()).toEqual({
-      name: "relay-user",
+      name: "24fps-user",
       route: "/api/cdn-link",
       method: "POST",
       reqId: "req-abc-123",

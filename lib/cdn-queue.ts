@@ -37,12 +37,12 @@ interface AccountQueueState {
 const DEFAULT_EXECUTION_TIMEOUT_MS = 45_000;
 
 const globalForQueue = globalThis as unknown as {
-  __relayCdnAccountQueues?: Map<number, AccountQueueState>;
-  __relayCdnActiveUsers?: Set<number>;
+  __24fpsCdnAccountQueues?: Map<number, AccountQueueState>;
+  __24fpsCdnActiveUsers?: Set<number>;
 };
 
-const accountQueues = (globalForQueue.__relayCdnAccountQueues ??= new Map());
-const activeUserIds = (globalForQueue.__relayCdnActiveUsers ??= new Set());
+const accountQueues = (globalForQueue.__24fpsCdnAccountQueues ??= new Map());
+const activeUserIds = (globalForQueue.__24fpsCdnActiveUsers ??= new Set());
 
 function createAbortError(): DOMException {
   return new DOMException("The request was aborted", "AbortError");

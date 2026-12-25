@@ -1,6 +1,6 @@
 "use client";
 
-const DB_NAME = "relay_lib_cache";
+const DB_NAME = "24fps_lib_cache";
 const DB_VERSION = 1;
 const STORE_NAME = "tab_cache";
 
