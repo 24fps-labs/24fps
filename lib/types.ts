@@ -2,7 +2,7 @@
 export interface SessionData {
   userId?: number;
   sessionVersion?: number;
-  playerProtocol: string; // default: "vlc"
+  playerProtocol: string;
 }
 
 export interface PlayerConfig {

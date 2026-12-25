@@ -1,7 +1,5 @@
 import type { PlayerConfig } from "./types";
 
-// File Extension Sets
-
 export const VIDEO_EXTENSIONS = new Set([
   "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v",
   "mpg", "mpeg", "ts", "vob", "3gp", "ogv",
@@ -30,8 +28,6 @@ export const IMAGE_EXTENSIONS = new Set([
 export const DOCUMENT_EXTENSIONS = new Set([
   "pdf", "doc", "docx", "txt", "rtf", "odt", "xls", "xlsx", "ppt", "pptx",
 ]);
-
-// Player Configurations
 
 export const PLAYERS: PlayerConfig[] = [
   {
@@ -72,15 +68,10 @@ export const PLAYERS: PlayerConfig[] = [
   },
 ];
 
-// Defaults
-
 export const DEFAULT_PLAYER_PROTOCOL = "mpv";
-
-// Thumbnail Generation
 
 export const THUMBNAIL_WIDTH = 480;
 export const THUMBNAIL_COUNT = 5;
 export const THUMBNAIL_QUALITY = 2; // ffmpeg -q:v (lower = better, 2 is high quality)
 
-// Players that support local client-side daemon launch (Aemond)
 export const LOCAL_DAEMON_PLAYERS = ["mpv", "vlc", "iina"];

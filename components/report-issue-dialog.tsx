@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Flag, Loader2 } from "lucide-react";
+import { ChevronDown, Flag, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -84,7 +84,7 @@ export function ReportIssueDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md bg-background/95 backdrop-blur-xl border-border/60">
+      <DialogContent className="w-[calc(100%-2rem)] sm:max-w-md rounded-xl bg-background/95 backdrop-blur-xl border-border/60">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Flag size={16} className="text-primary" />
@@ -102,19 +102,25 @@ export function ReportIssueDialog({
             <label htmlFor="issue-category" className="text-xs font-medium text-muted-foreground">
               Category
             </label>
-            <select
-              id="issue-category"
-              value={category}
-              onChange={(e) => setCategory(e.target.value as IssueCategory)}
-              className="w-full h-9 rounded-md border border-input bg-background px-3 text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-              disabled={isSubmitting}
-            >
-              {ISSUE_CATEGORIES.map((cat) => (
-                <option key={cat} value={cat}>
-                  {CATEGORY_LABELS[cat]}
-                </option>
-              ))}
-            </select>
+            <div className="relative">
+              <select
+                id="issue-category"
+                value={category}
+                onChange={(e) => setCategory(e.target.value as IssueCategory)}
+                className="w-full h-9 appearance-none rounded-md border border-input bg-background pl-3 pr-9 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={isSubmitting}
+              >
+                {ISSUE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {CATEGORY_LABELS[cat]}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown
+                size={15}
+                className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+              />
+            </div>
           </div>
 
           <div className="space-y-1.5">

@@ -9,7 +9,6 @@ export function buildPlayerURL(
 
   if (!player) return streamURL;
 
-  // Custom player: use user-provided template
   if (playerProtocol === "custom") {
     if (!customTemplate) return streamURL;
     const encoded = encodeURIComponent(streamURL);
@@ -24,7 +23,6 @@ export function buildPlayerURL(
     return player.urlTemplate.replace("{base64url}", base64);
   }
 
-  // Most players: encode the full stream URL
   const encoded = encodeURIComponent(streamURL);
   return player.urlTemplate.replace("{url}", encoded);
 }

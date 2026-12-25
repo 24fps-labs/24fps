@@ -1,6 +1,6 @@
 "use client";
 
-import { Film, Play, Download, Copy, Users, MoreVertical, Flag } from "lucide-react";
+import { Film, Play, Download, Copy, Users, MoreVertical, Flag, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
@@ -12,6 +12,7 @@ import { requestQueuedCdnLink } from "@/lib/cdn-client";
 import { safeParseJson, cleanErrorMessage } from "@/lib/utils";
 import { WatchedProgressBar } from "@/components/watched-progress-bar";
 import { ReportIssueDialog } from "@/components/report-issue-dialog";
+import { ReleaseMetaRow } from "@/components/release-meta-row";
 import { useFileStore } from "@/lib/store";
 import type { MediaFileVersion, MovieGroup } from "@/lib/types";
 import {
@@ -36,6 +37,19 @@ function useCompactActions() {
     return () => window.removeEventListener("resize", check);
   }, []);
   return compact;
+}
+
+function getUniqueResolutions(versions: { resolution: string | null }[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of versions) {
+    const res = v.resolution?.trim();
+    if (res && !seen.has(res)) {
+      seen.add(res);
+      out.push(res);
+    }
+  }
+  return out;
 }
 
 type ActionType = "stream" | "copy" | "download" | "syncplay" | "report";
@@ -202,14 +216,14 @@ export const MoviesGrid = memo(function MoviesGrid({
       <div
         className={
           viewMode === "list"
-            ? "flex flex-col gap-3"
+            ? "mx-auto flex w-full max-w-6xl flex-col gap-2.5"
             : "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5"
         }
       >
         {Array.from({ length: 10 }).map((_, i) => (
           <Skeleton
             key={i}
-            className={viewMode === "list" ? "h-20 w-full rounded-xl" : "aspect-2/3 rounded-xl"}
+            className={viewMode === "list" ? "h-24 w-full rounded-xl" : "aspect-2/3 rounded-xl"}
           />
         ))}
       </div>
@@ -230,106 +244,140 @@ export const MoviesGrid = memo(function MoviesGrid({
     <div
       className={
         viewMode === "list"
-          ? "flex flex-col gap-3"
+          ? "mx-auto flex w-full max-w-6xl flex-col gap-2.5"
           : "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5"
       }
     >
       {viewMode === "list"
-        ? filtered.map((movieGroup) => (
-            <div
-              key={movieGroup.media_id}
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") onActionClick(movieGroup, "stream");
-              }}
-              className="navigable-card group flex flex-col sm:flex-row items-stretch sm:items-center gap-4 px-4 py-3 rounded-xl border border-border/40 bg-card/40 hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary focus:outline-none transition-all overflow-hidden relative cursor-pointer"
-            >
-              <div className="w-12 h-16 shrink-0 rounded bg-muted/30 overflow-hidden relative border border-border/50">
-                {movieGroup.poster_url ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={movieGroup.poster_url}
-                    alt={movieGroup.title}
-                    className="object-cover w-full h-full"
-                    loading="lazy"
-                  />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-                    <Film size={20} className="opacity-40" />
+        ? filtered.map((movieGroup) => {
+            const resolutions = getUniqueResolutions(movieGroup.versions);
+            const singleVersion =
+              movieGroup.versions.length === 1 ? movieGroup.versions[0] : null;
+            const releaseTags = singleVersion?.release_tags?.trim();
+
+            return (
+              <div
+                key={movieGroup.media_id}
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") onActionClick(movieGroup, "stream");
+                }}
+                className="navigable-card group relative flex flex-col md:flex-row md:items-center gap-3 md:gap-4 px-3.5 py-3 rounded-xl border border-border/50 bg-card hover:border-primary/40 hover:bg-accent/40 focus:border-primary focus:ring-2 focus:ring-primary focus:outline-none transition-all overflow-hidden cursor-pointer"
+              >
+                <div className="flex items-start md:items-center gap-3.5 flex-1 min-w-0">
+                  <div className="w-12 aspect-2/3 shrink-0 rounded-lg bg-muted overflow-hidden relative border border-border/50">
+                    {movieGroup.poster_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={movieGroup.poster_url}
+                        alt={movieGroup.title}
+                        className="object-cover w-full h-full"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-muted-foreground">
+                        <Film size={20} className="opacity-40" />
+                      </div>
+                    )}
                   </div>
-                )}
-              </div>
 
-              <div className="flex-1 min-w-0 flex flex-col justify-center">
-                <h3 className="text-sm font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
-                  {movieGroup.title}
-                </h3>
-                <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-1">
-                  {movieGroup.year && <span>{movieGroup.year}</span>}
-                  {movieGroup.year && <span className="text-muted-foreground/50">•</span>}
-                  <span>
-                    {movieGroup.versions.length > 1
-                      ? `${movieGroup.versions.length} Versions`
-                      : movieGroup.versions[0]?.sizeFormatted}
-                  </span>
+                  <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <h3 className="max-w-full text-sm font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
+                        {movieGroup.title}
+                      </h3>
+                      {movieGroup.year && (
+                        <span className="text-xs text-muted-foreground shrink-0">
+                          {movieGroup.year}
+                        </span>
+                      )}
+                      {movieGroup.completed ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 shrink-0">
+                          <Check size={10} />
+                          Watched
+                        </span>
+                      ) : movieGroup.percent > 0 ? (
+                        <span className="inline-flex items-center rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary shrink-0">
+                          {Math.round(movieGroup.percent)}%
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {movieGroup.overview && (
+                      <p className="text-xs text-muted-foreground/85 line-clamp-1">
+                        {movieGroup.overview}
+                      </p>
+                    )}
+
+                    <ReleaseMetaRow
+                      resolutions={resolutions}
+                      releaseTags={releaseTags}
+                      sizeLabel={
+                        movieGroup.versions.length > 1
+                          ? `${movieGroup.versions.length} Versions`
+                          : movieGroup.versions[0]?.sizeFormatted
+                      }
+                      className="mt-0.5"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              <div className="flex items-center gap-1.5 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity sm:mt-0 pb-1 sm:pb-0">
-                <Button
-                  size="sm"
-                  onClick={() => onActionClick(movieGroup, "stream")}
-                  className="h-8 text-xs font-semibold gap-1 bg-primary text-primary-foreground hover:bg-primary/90 shadow-md cursor-pointer"
-                >
-                  <Play size={13} className="fill-current" />
-                  Stream
-                </Button>
-                {LOCAL_DAEMON_PLAYERS.includes(playerProtocol) && (
+                <div className="flex items-center gap-1.5 shrink-0 opacity-80 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pb-0.5 md:pb-0">
+                  <Button
+                    size="sm"
+                    onClick={() => onActionClick(movieGroup, "stream")}
+                    className="h-8 flex-1 md:flex-none text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm cursor-pointer"
+                  >
+                    <Play size={13} className="fill-current" />
+                    Stream
+                  </Button>
+                  {LOCAL_DAEMON_PLAYERS.includes(playerProtocol) && (
+                    <Button
+                      size="icon"
+                      variant="outline"
+                      onClick={() => onActionClick(movieGroup, "syncplay")}
+                      className="h-8 w-8 shrink-0 text-xs text-amber-400 border-amber-500/30 hover:bg-amber-500/10 cursor-pointer"
+                      title="Syncplay with friends"
+                    >
+                      <Users size={13} />
+                    </Button>
+                  )}
                   <Button
                     size="icon"
                     variant="outline"
-                    onClick={() => onActionClick(movieGroup, "syncplay")}
-                    className="h-8 w-8 shrink-0 text-xs text-amber-400 border-amber-500/30 hover:bg-amber-500/10 cursor-pointer"
-                    title="Syncplay with friends"
+                    onClick={() => onActionClick(movieGroup, "copy")}
+                    className="h-8 w-8 shrink-0 text-xs border-border/60 bg-background/40 hover:bg-muted cursor-pointer"
+                    title="Copy Link"
                   >
-                    <Users size={13} />
+                    <Copy size={13} />
                   </Button>
-                )}
-                <Button
-                  size="icon"
-                  variant="outline"
-                  onClick={() => onActionClick(movieGroup, "copy")}
-                  className="h-8 w-8 shrink-0 text-xs cursor-pointer"
-                  title="Copy Link"
-                >
-                  <Copy size={13} />
-                </Button>
-                <Button
-                  size="icon"
-                  variant="outline"
-                  onClick={() => onActionClick(movieGroup, "download")}
-                  className="h-8 w-8 shrink-0 text-xs cursor-pointer"
-                  title="Download File"
-                >
-                  <Download size={13} />
-                </Button>
-                <Button
-                  size="icon"
-                  variant="outline"
-                  onClick={() => onActionClick(movieGroup, "report")}
-                  className="h-8 w-8 shrink-0 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                  title="Report an issue"
-                >
-                  <Flag size={13} />
-                </Button>
-              </div>
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    onClick={() => onActionClick(movieGroup, "download")}
+                    className="h-8 w-8 shrink-0 text-xs border-border/60 bg-background/40 hover:bg-muted cursor-pointer"
+                    title="Download File"
+                  >
+                    <Download size={13} />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="outline"
+                    onClick={() => onActionClick(movieGroup, "report")}
+                    className="h-8 w-8 shrink-0 text-xs border-border/60 bg-background/40 text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                    title="Report an issue"
+                  >
+                    <Flag size={13} />
+                  </Button>
+                </div>
 
-              <WatchedProgressBar
-                percent={movieGroup.percent ?? null}
-                completed={movieGroup.completed}
-              />
-            </div>
-          ))
+                <WatchedProgressBar
+                  percent={movieGroup.percent ?? null}
+                  completed={movieGroup.completed}
+                />
+              </div>
+            );
+          })
         : filtered.map((movieGroup) => (
             <Card
               key={movieGroup.media_id}
@@ -337,7 +385,7 @@ export const MoviesGrid = memo(function MoviesGrid({
               onKeyDown={(e) => {
                 if (e.key === "Enter") onActionClick(movieGroup, "stream");
               }}
-              className="navigable-card group relative overflow-hidden rounded-xl border-0 bg-black/40 transition-all duration-300 hover:shadow-2xl hover:shadow-primary/20 focus:ring-4 focus:ring-primary focus:outline-none cursor-pointer"
+              className="navigable-card group relative overflow-hidden rounded-xl border-0 bg-card transition-all duration-300 hover:shadow-2xl hover:shadow-primary/20 focus:ring-4 focus:ring-primary focus:outline-none cursor-pointer"
             >
               <div className="relative aspect-2/3 w-full overflow-hidden bg-muted/40">
                 {movieGroup.poster_url ? (

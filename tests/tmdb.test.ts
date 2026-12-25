@@ -1,8 +1,3 @@
-/**
- * lib/tmdb.test.ts
- * Offline scoring tests for the TMDB match ranking (LIB_FIX_PLAN.md Phase 3).
- * Run: bun test lib/tmdb.test.ts
- */
 import { describe, expect, test } from "bun:test";
 import {
   pickBestCandidate,
@@ -104,7 +99,7 @@ describe("pickBestCandidate", () => {
     expect(best!.id).toBe(1398);
   });
 
-  test("A Silent Voice 2016 → matches 2016 anime movie (378064), not 2017 movie (1171702) [reported bug]", () => {
+  test("A Silent Voice 2016 → matches 2016 anime movie (378064), not 2017 movie (1171702)", () => {
     const pool: TmdbMatch[] = [
       mk(1171702, "A Silent Voice", "2017", { popularity: 0.11 }),
       mk(378064, "A Silent Voice: The Movie", "2016", { popularity: 13.34 }),
@@ -120,7 +115,7 @@ describe("pickBestCandidate", () => {
     expect(best!.year).toBe("2016");
   });
 
-  test("The Kubikiri Cycle → matches Kubikiri Cycle - Aoiro Savant to Zaregoto Tsukai (68460) [reported bug]", () => {
+  test("The Kubikiri Cycle → matches Kubikiri Cycle - Aoiro Savant to Zaregoto Tsukai (68460)", () => {
     const pool: TmdbMatch[] = [
       mk(68460, "Kubikiri Cycle -  Aoiro Savant to Zaregoto Tsukai", "2016", {
         mediaType: "tv",

@@ -1,20 +1,15 @@
-/**
- * lib/parser.test.ts
- * Unit tests for the hardened filename parser (LIB_FIX_PLAN.md Phase 2).
- * Run: bun test lib/parser.test.ts
- */
 import { describe, expect, test } from "bun:test";
 import { parseMediaFilename, extractBrackets } from "../lib/parser";
 
 describe("parseMediaFilename — movies", () => {
-  test("Enemy 2013 (the reported bug)", () => {
+  test("Enemy 2013", () => {
     const r = parseMediaFilename("Enemy.2013.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-RARBG.mkv");
     expect(r.mediaType).toBe("movie");
     expect(r.title).toBe("Enemy");
     expect(r.year).toBe("2013");
   });
 
-  test("A Silent Voice 2016 with Ryuuga release group tag (the reported bug)", () => {
+  test("A Silent Voice 2016 with Ryuuga release group tag", () => {
     const r = parseMediaFilename(
       "A Silent Voice 2016 1080p Bluray REMUX Dual-Audio DTS-HD MA 5.1 - Ryuuga.mkv"
     );
@@ -145,7 +140,7 @@ describe("parseMediaFilename — brackets", () => {
     expect(r.year).toBeUndefined();
   });
 
-  test("Blame! (2017) with bracket year, codec tags, and trailing v2 (the reported bug)", () => {
+  test("Blame! (2017) with bracket year, codec tags, and trailing v2", () => {
     const r = parseMediaFilename("Blame! (2017) [BD 1080p Hi10P AAC dual-audio][kuchikirukia]v2.mkv");
     expect(r.mediaType).toBe("movie");
     expect(r.title).toBe("Blame!");
@@ -232,7 +227,7 @@ describe("parseMediaFilename — tv", () => {
     expect(r.episodes).toEqual([5]);
   });
 
-  test("word form: Rome (2005) Season 1 Episode 01 (the reported bug)", () => {
+  test("word form: Rome (2005) Season 1 Episode 01", () => {
     const r = parseMediaFilename("Rome (2005) Season 1 Episode 01 2160p H.264 (moviesbyrizzo conversion).mkv");
     expect(r.mediaType).toBe("tv");
     expect(r.title).toBe("Rome"); // H.264 must not leak as "264"
@@ -310,7 +305,7 @@ describe("parseMediaFilename — tv", () => {
     expect(r.year).toBe("2006");
   });
 
-  test("The Kubikiri Cycle with Cunnysseur group tag (the reported bug)", () => {
+  test("The Kubikiri Cycle with Cunnysseur group tag", () => {
     const r = parseMediaFilename(
       "[Cunnysseur] The Kubikiri Cycle - S01E01 [BD Remux 1080p AVC FLAC] [2B33EF24].mkv"
     );

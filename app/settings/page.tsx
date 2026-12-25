@@ -17,7 +17,10 @@ export default async function SettingsPage() {
     <div className="min-h-screen flex flex-col bg-background">
       <TopNavbar username={user.username} />
       <main className="flex-1">
-        <SettingsClient initialPlayerProtocol={initialPlayerProtocol} />
+        <SettingsClient
+          initialUsername={user.username}
+          initialPlayerProtocol={initialPlayerProtocol}
+        />
       </main>
     </div>
   );

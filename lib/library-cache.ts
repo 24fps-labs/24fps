@@ -60,7 +60,6 @@ function openDB(): Promise<IDBDatabase | null> {
     return dbPromise;
 }
 
-// retrieves cached data and its associated ETag
 export async function getCachedData<T = any>(
     key: string
 ): Promise<{ etag: string | null; data: T | null }> {
@@ -92,7 +91,6 @@ export async function getCachedData<T = any>(
     });
 }
 
-// Stores data alongside its ETag in IndexedDB
 export async function setCachedData<T = any>(
     key: string,
     etag: string | null,
@@ -124,7 +122,6 @@ export async function setCachedData<T = any>(
     });
 }
 
-// Clears all cached library data from IndexedDB
 export async function clearLibraryCache(): Promise<void> {
     const db = await openDB();
     if (!db) return;

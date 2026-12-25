@@ -72,9 +72,7 @@ function notifyPendingPositions(state: AccountQueueState) {
       job.lastReportedAhead = ahead;
       try {
         job.onProgress?.({ type: "queued", ahead });
-      } catch {
-        // Ignore progress callback failures (e.g. closed stream)
-      }
+      } catch {}
     }
   }
 }
@@ -209,9 +207,7 @@ export function enqueueCdnJob<T>(options: EnqueueCdnJobOptions<T>): Promise<T> {
 
         try {
           onProgress?.({ type: "processing" });
-        } catch {
-          // Ignore progress listener error
-        }
+        } catch {}
 
         if (timeoutMs > 0) {
           execTimer = setTimeout(() => {

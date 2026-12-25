@@ -15,6 +15,17 @@ interface ContinueWatchingRowProps {
 
 const FOCUS_RELOAD_MIN_INTERVAL_MS = 10_000;
 
+function formatRemaining(positionSeconds: number, durationSeconds: number | null): string | null {
+  if (!durationSeconds || durationSeconds <= positionSeconds) return null;
+  const mins = Math.max(1, Math.round((durationSeconds - positionSeconds) / 60));
+  if (mins >= 60) {
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    return m > 0 ? `${h}h ${m}m left` : `${h}h left`;
+  }
+  return `${mins}m left`;
+}
+
 export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps) {
   const {
     viewMode,
@@ -150,12 +161,16 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
               <div
                 className={
                   viewMode === "list"
-                    ? "flex flex-col gap-3"
+                    ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"
                     : "flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-thin"
                 }
               >
-                {items.map((item) =>
-                  viewMode === "list" ? (
+                {items.map((item) => {
+                  const remaining = !item.up_next
+                    ? formatRemaining(item.position_seconds, item.duration_seconds)
+                    : null;
+
+                  return viewMode === "list" ? (
                     <div
                       key={item.file_id}
                       onClick={() =>
@@ -164,15 +179,15 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
                           playerProtocol,
                         })
                       }
-                      className="group flex flex-col sm:flex-row items-stretch sm:items-center gap-4 px-4 py-3 rounded-xl border border-border/40 bg-card/40 hover:bg-muted/40 hover:shadow-md transition-all duration-300 overflow-hidden relative cursor-pointer"
+                      className="group flex items-center gap-3 p-2.5 rounded-xl border border-border/50 bg-card hover:border-primary/40 hover:bg-accent/40 transition-all duration-300 overflow-hidden relative cursor-pointer"
                     >
-                      <div className="w-24 h-14 sm:w-20 sm:h-12 shrink-0 rounded bg-muted/30 overflow-hidden relative border border-border/50">
+                      <div className="w-20 sm:w-24 aspect-video shrink-0 rounded-lg bg-muted overflow-hidden relative border border-border/50">
                         {item.backdrop_url ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
                             src={item.backdrop_url}
                             alt={item.title}
-                            className="object-cover w-full h-full"
+                            className="object-cover w-full h-full transition-transform duration-300 group-hover:scale-105"
                             loading="lazy"
                           />
                         ) : (
@@ -182,43 +197,60 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
                         )}
                       </div>
 
-                      <div className="flex-1 min-w-0 flex flex-col justify-center">
+                      <div className="flex-1 min-w-0 flex flex-col justify-center gap-0.5">
                         <h3 className="text-sm font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
                           {item.title}
                         </h3>
-                        <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-1">
-                          <span className="truncate">{subtitle(item)}</span>
-                        </div>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {subtitle(item)}
+                        </p>
+                        {(remaining || (!item.up_next && item.percent > 0)) && (
+                          <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground/90 mt-0.5">
+                            {!item.up_next && item.percent > 0 && (
+                              <span className="font-semibold text-primary">
+                                {Math.round(item.percent)}%
+                              </span>
+                            )}
+                            {!item.up_next && item.percent > 0 && remaining && (
+                              <span className="text-muted-foreground/50">•</span>
+                            )}
+                            {remaining && <span>{remaining}</span>}
+                          </div>
+                        )}
                       </div>
 
-                      <div className="flex items-center gap-1.5 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity mt-3 sm:mt-0 pb-1 sm:pb-0 relative z-10">
+                      <div className="flex items-center gap-1 shrink-0 opacity-75 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity relative z-10">
                         <button
+                          type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             handleMarkCompleted(item);
                           }}
                           title="Mark as watched"
-                          className="h-8 w-8 rounded-full bg-black/40 border border-white/10 text-white flex items-center justify-center hover:bg-primary/80 transition-colors cursor-pointer"
+                          aria-label="Mark as watched"
+                          className="h-7.5 w-7.5 rounded-full bg-muted/80 border border-border/60 text-foreground flex items-center justify-center hover:bg-primary hover:text-primary-foreground hover:border-primary transition-colors cursor-pointer"
                         >
-                          <Check size={14} />
+                          <Check size={13} />
                         </button>
 
                         {item.media_type === "tv" && (
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleHide(item);
                             }}
                             title="Remove from continue watching"
-                            className="h-8 w-8 rounded-full bg-black/40 border border-white/10 text-white flex items-center justify-center hover:bg-red-500/80 transition-colors cursor-pointer"
+                            aria-label="Remove from continue watching"
+                            className="h-7.5 w-7.5 rounded-full bg-muted/80 border border-border/60 text-muted-foreground flex items-center justify-center hover:bg-destructive hover:text-destructive-foreground hover:border-destructive transition-colors cursor-pointer"
                           >
-                            <X size={14} />
+                            <X size={13} />
                           </button>
                         )}
                       </div>
 
                       {!item.up_next && item.percent > 0 && (
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-black/50">
+                        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-foreground/10">
                           <div
                             className="h-full bg-primary"
                             style={{ width: `${item.percent}%` }}
@@ -235,7 +267,7 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
                           playerProtocol,
                         })
                       }
-                      className="shrink-0 snap-start w-52 sm:w-64 aspect-video rounded-xl border-0 bg-black/40 overflow-hidden group relative cursor-pointer"
+                      className="shrink-0 snap-start w-52 sm:w-64 aspect-video rounded-xl border-0 bg-card overflow-hidden group relative cursor-pointer"
                     >
                       {item.backdrop_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
@@ -314,8 +346,8 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
                         </div>
                       )}
                     </div>
-                  )
-                )}
+                  );
+                })}
               </div>
             </div>
           </motion.div>

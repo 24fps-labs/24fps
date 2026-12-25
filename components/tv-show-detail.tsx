@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, useCallback } from "react";
-import { ArrowLeft, Play, Download, Copy, Tv, Layers, Users, MoreVertical, Flag } from "lucide-react";
+import { ArrowLeft, Play, Download, Copy, Tv, Layers, Users, MoreVertical, Flag, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useFileStore } from "@/lib/store";
 import { WatchedProgressBar } from "@/components/watched-progress-bar";
 import { ReportIssueDialog } from "@/components/report-issue-dialog";
+import { ReleaseMetaRow } from "@/components/release-meta-row";
 import type {
   TvEpisodeGroup,
   TvEpisodeVersion,
@@ -49,6 +50,19 @@ function useCompactActions() {
     return () => window.removeEventListener("resize", check);
   }, []);
   return compact;
+}
+
+function getUniqueResolutions(versions: { resolution: string | null }[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const v of versions) {
+    const res = v.resolution?.trim();
+    if (res && !seen.has(res)) {
+      seen.add(res);
+      out.push(res);
+    }
+  }
+  return out;
 }
 
 export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailProps) {
@@ -336,16 +350,16 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
           </div>
         )}
 
-        <div className="relative z-10 p-6 md:p-8 flex flex-col md:flex-row gap-6 items-start">
+        <div className="relative z-10 p-4 sm:p-6 md:p-8 flex flex-col md:flex-row gap-4 sm:gap-6 items-start">
           {showInfo.posterUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={showInfo.posterUrl}
               alt={showInfo.showTitle}
-              className="w-36 md:w-48 aspect-2/3 object-cover rounded-xl shadow-2xl shrink-0 border border-white/10"
+              className="w-28 sm:w-36 md:w-48 aspect-2/3 object-cover rounded-xl shadow-2xl shrink-0 border border-white/10"
             />
           ) : (
-            <div className="w-36 md:w-48 aspect-2/3 bg-muted/40 rounded-xl flex items-center justify-center shrink-0">
+            <div className="w-28 sm:w-36 md:w-48 aspect-2/3 bg-muted/40 rounded-xl flex items-center justify-center shrink-0">
               <Tv size={48} className="opacity-40" />
             </div>
           )}
@@ -404,7 +418,7 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
         <div
           className={
             viewMode === "list"
-              ? "flex flex-col gap-3"
+              ? "mx-auto flex w-full max-w-6xl flex-col gap-2.5"
               : "grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"
           }
         >
@@ -416,6 +430,9 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
               ep.versions.length > 1
                 ? `${ep.versions.length} Versions`
                 : ep.versions[0]?.sizeFormatted ?? "";
+            const resolutions = getUniqueResolutions(ep.versions);
+            const singleVersion = ep.versions.length === 1 ? ep.versions[0] : null;
+            const releaseTags = singleVersion?.release_tags?.trim();
 
             return viewMode === "list" ? (
               <div
@@ -424,40 +441,65 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
                 onKeyDown={(e) => {
                   if (e.key === "Enter") onEpisodeAction(ep, "stream");
                 }}
-                className="navigable-card group flex flex-col sm:flex-row items-stretch sm:items-center gap-4 px-4 py-3 rounded-xl border border-border/40 bg-card/40 hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary focus:outline-none transition-all overflow-hidden relative cursor-pointer"
+                className="navigable-card group relative flex flex-col md:flex-row md:items-center gap-3 md:gap-4 px-3.5 py-3 rounded-xl border border-border/50 bg-card hover:border-primary/40 hover:bg-accent/40 focus:border-primary focus:ring-2 focus:ring-primary focus:outline-none transition-all overflow-hidden cursor-pointer"
               >
-                <div className="w-16 h-10 shrink-0 rounded bg-muted/30 overflow-hidden relative border border-border/50">
-                  {ep.still_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={ep.still_url}
-                      alt={ep.episode_title}
-                      className="object-cover w-full h-full"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-                      <Tv size={16} className="opacity-40" />
-                    </div>
-                  )}
-                </div>
+                <div className="flex items-start md:items-center gap-3.5 flex-1 min-w-0">
+                  <div className="w-24 aspect-video sm:w-28 shrink-0 rounded-lg bg-muted overflow-hidden relative border border-border/50">
+                    {ep.still_url ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={ep.still_url}
+                        alt={ep.episode_title}
+                        className="object-cover w-full h-full"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center text-muted-foreground">
+                        <Tv size={18} className="opacity-40" />
+                      </div>
+                    )}
+                  </div>
 
-                <div className="flex-1 min-w-0 flex flex-col justify-center">
-                  <h3 className="text-sm font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
-                    {ep.episode_title}
-                  </h3>
-                  <div className="flex items-center gap-2 text-[11px] text-muted-foreground mt-1">
-                    <span className="font-semibold text-foreground/80">{epCode}</span>
-                    <span className="text-muted-foreground/50">•</span>
-                    <span>{sizeSummary}</span>
+                  <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <span className="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary shrink-0">
+                        {epCode}
+                      </span>
+                      <h3 className="max-w-full text-sm font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
+                        {ep.episode_title}
+                      </h3>
+                      {ep.completed ? (
+                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 shrink-0">
+                          <Check size={10} />
+                          Watched
+                        </span>
+                      ) : ep.percent > 0 ? (
+                        <span className="inline-flex items-center rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary shrink-0">
+                          {Math.round(ep.percent)}%
+                        </span>
+                      ) : null}
+                    </div>
+
+                    {ep.episode_overview && (
+                      <p className="text-xs text-muted-foreground/85 line-clamp-1">
+                        {ep.episode_overview}
+                      </p>
+                    )}
+
+                    <ReleaseMetaRow
+                      resolutions={resolutions}
+                      releaseTags={releaseTags}
+                      sizeLabel={sizeSummary}
+                      className="mt-0.5"
+                    />
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5 opacity-100 sm:opacity-0 group-hover:opacity-100 transition-opacity sm:mt-0 pb-1 sm:pb-0">
+                <div className="flex items-center gap-1.5 shrink-0 opacity-80 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pb-0.5 md:pb-0">
                   <Button
                     size="sm"
                     onClick={() => onEpisodeAction(ep, "stream")}
-                    className="h-8 text-xs font-semibold gap-1 bg-primary text-primary-foreground hover:bg-primary/90 shadow-md cursor-pointer"
+                    className="h-8 flex-1 md:flex-none text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm cursor-pointer"
                   >
                     <Play size={13} className="fill-current" />
                     Stream
@@ -477,7 +519,7 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
                     size="icon"
                     variant="outline"
                     onClick={() => onEpisodeAction(ep, "copy")}
-                    className="h-8 w-8 shrink-0 text-xs cursor-pointer"
+                    className="h-8 w-8 shrink-0 text-xs border-border/60 bg-background/40 hover:bg-muted cursor-pointer"
                     title="Copy Stream Link"
                   >
                     <Copy size={13} />
@@ -486,7 +528,7 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
                     size="icon"
                     variant="outline"
                     onClick={() => onEpisodeAction(ep, "download")}
-                    className="h-8 w-8 shrink-0 text-xs cursor-pointer"
+                    className="h-8 w-8 shrink-0 text-xs border-border/60 bg-background/40 hover:bg-muted cursor-pointer"
                     title="Download File"
                   >
                     <Download size={13} />
@@ -495,7 +537,7 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
                     size="icon"
                     variant="outline"
                     onClick={() => onEpisodeAction(ep, "report")}
-                    className="h-8 w-8 shrink-0 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="h-8 w-8 shrink-0 text-xs border-border/60 bg-background/40 text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
                     title="Report issue"
                   >
                     <Flag size={13} />

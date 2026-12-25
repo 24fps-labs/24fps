@@ -155,7 +155,6 @@ describe("In-memory per-account FIFO CDN queue", () => {
     abort2.abort();
     await expect(p2).rejects.toThrow("aborted");
 
-    // Job 3 immediately moves up to ahead: 1!
     expect(events3).toEqual([
       { type: "queued", ahead: 2 },
       { type: "queued", ahead: 1 },

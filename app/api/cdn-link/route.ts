@@ -147,9 +147,7 @@ export async function POST(request: Request) {
             closed = true;
             try {
               controller.close();
-            } catch {
-              // already closed
-            }
+            } catch {}
           };
 
           enqueueCdnJob({

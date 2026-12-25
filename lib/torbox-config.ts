@@ -1,17 +1,9 @@
-// TorBox Endpoints
-
 export const TORBOX_ENDPOINTS = {
   AUTH_LOGIN: "https://db.torbox.app/auth/v1/token?grant_type=password",
   AUTH_REFRESH: "https://db.torbox.app/auth/v1/token?grant_type=refresh_token",
   TORRENTS_REQUEST_DL: "https://api.torbox.app/v1/api/torrents/requestdl",
 } as const;
 
-// Auth Config
-
-/**
- * Returns the Supabase anon/public key required for all auth endpoints.
- * Stored in .env as TB_SB_ANON_KEY.
- */
 export function getTbSbAnonKey(): string {
   const key = process.env.TB_SB_ANON_KEY;
   if (!key) {

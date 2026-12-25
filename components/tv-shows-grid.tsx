@@ -1,7 +1,7 @@
 "use client";
 
 import { memo } from "react";
-import { Tv, Layers } from "lucide-react";
+import { Tv, Layers, ChevronRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useFileStore } from "@/lib/store";
@@ -31,14 +31,14 @@ export const TvShowsGrid = memo(function TvShowsGrid({
       <div
         className={
           viewMode === "list"
-            ? "flex flex-col gap-3"
+            ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"
             : "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"
         }
       >
         {Array.from({ length: 12 }).map((_, i) => (
           <Skeleton
             key={i}
-            className={viewMode === "list" ? "h-20 w-full rounded-xl" : "aspect-2/3 rounded-xl"}
+            className={viewMode === "list" ? "h-28 w-full rounded-xl" : "aspect-2/3 rounded-xl"}
           />
         ))}
       </div>
@@ -59,7 +59,7 @@ export const TvShowsGrid = memo(function TvShowsGrid({
     <div
       className={
         viewMode === "list"
-          ? "flex flex-col gap-3"
+          ? "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3"
           : "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"
       }
     >
@@ -72,15 +72,15 @@ export const TvShowsGrid = memo(function TvShowsGrid({
               if (e.key === "Enter") onSelectShow(show.media_id);
             }}
             onClick={() => onSelectShow(show.media_id)}
-            className="navigable-card group flex flex-col sm:flex-row items-stretch sm:items-center gap-4 px-4 py-3 rounded-xl border border-border/40 bg-card/40 hover:border-primary/40 focus:border-primary focus:ring-2 focus:ring-primary focus:outline-none transition-all overflow-hidden relative cursor-pointer"
+            className="navigable-card group flex items-center gap-3.5 p-3 rounded-xl border border-border/50 bg-card hover:border-primary/40 hover:bg-accent/40 focus:border-primary focus:ring-2 focus:ring-primary focus:outline-none transition-all overflow-hidden relative cursor-pointer"
           >
-            <div className="w-12 h-16 shrink-0 rounded bg-muted/30 overflow-hidden relative border border-border/50">
+            <div className="w-14 aspect-2/3 shrink-0 rounded-lg bg-muted overflow-hidden relative border border-border/50">
               {show.poster_url ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={show.poster_url}
                   alt={show.show_title}
-                  className="object-cover w-full h-full"
+                  className="object-cover w-full h-full transition-transform duration-300 group-hover:scale-105"
                   loading="lazy"
                 />
               ) : (
@@ -90,15 +90,27 @@ export const TvShowsGrid = memo(function TvShowsGrid({
               )}
             </div>
 
-            <div className="flex-1 min-w-0 flex flex-col justify-center">
-              <h3 className="text-sm font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
-                {show.show_title}
-              </h3>
-              <div className="flex items-center gap-3 text-[11px] text-muted-foreground mt-1">
-                {show.start_year && <span>{show.start_year}</span>}
-                {show.start_year && <span className="text-muted-foreground/50">•</span>}
-                <span className="flex items-center gap-1">
-                  <Layers size={11} className="text-primary/70" /> {show.season_count}{" "}
+            <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+              <div className="flex items-center gap-2 min-w-0">
+                <h3 className="text-sm font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
+                  {show.show_title}
+                </h3>
+                {show.start_year && (
+                  <span className="text-[11px] text-muted-foreground shrink-0">
+                    {show.start_year}
+                  </span>
+                )}
+              </div>
+
+              {show.overview && (
+                <p className="text-xs text-muted-foreground/80 line-clamp-2 leading-snug">
+                  {show.overview}
+                </p>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground mt-0.5">
+                <span className="inline-flex items-center gap-1">
+                  <Layers size={11} className="text-primary/80" /> {show.season_count}{" "}
                   {show.season_count === 1 ? "Season" : "Seasons"}
                 </span>
                 <span className="text-muted-foreground/50">•</span>
@@ -108,6 +120,11 @@ export const TvShowsGrid = memo(function TvShowsGrid({
                 </span>
               </div>
             </div>
+
+            <ChevronRight
+              size={16}
+              className="shrink-0 text-muted-foreground/50 group-hover:text-primary group-hover:translate-x-0.5 transition-all"
+            />
           </div>
         ) : (
           <Card
@@ -117,7 +134,7 @@ export const TvShowsGrid = memo(function TvShowsGrid({
               if (e.key === "Enter") onSelectShow(show.media_id);
             }}
             onClick={() => onSelectShow(show.media_id)}
-            className="navigable-card group relative cursor-pointer overflow-hidden rounded-xl border-0 bg-black/40 transition-all duration-300 hover:shadow-2xl hover:shadow-primary/20 focus:ring-4 focus:ring-primary focus:outline-none flex flex-col"
+            className="navigable-card group relative cursor-pointer overflow-hidden rounded-xl border-0 bg-card transition-all duration-300 hover:shadow-2xl hover:shadow-primary/20 focus:ring-4 focus:ring-primary focus:outline-none flex flex-col"
           >
             <div className="relative aspect-2/3 w-full overflow-hidden bg-muted/40">
               {show.poster_url ? (

@@ -30,7 +30,7 @@ export interface TorBoxCdnResponse {
   success: boolean;
   error: string | null;
   detail: string;
-  data: string; // CDN URL
+  data: string;
 }
 
 function createTorBoxError(message: string, status: number): Error & { status: number } {
@@ -206,9 +206,7 @@ export async function requestCdnLink(
       } else if (errJson?.error) {
         errorMsg = String(errJson.error);
       }
-    } catch {
-      // Response was not JSON
-    }
+    } catch {}
     throw createTorBoxError(errorMsg, res.status);
   }
 

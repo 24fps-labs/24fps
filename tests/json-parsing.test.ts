@@ -1,7 +1,6 @@
 import { describe, it, expect } from "bun:test";
 import fs from "fs";
 
-// Load environment variables if present
 if (fs.existsSync(".env")) {
   const env = fs.readFileSync(".env", "utf8");
   for (const line of env.split("\n")) {
@@ -25,7 +24,6 @@ describe("JSON Parsing & TorBox Error Handling", () => {
       }
     );
 
-    // Calling res.json() directly throws SyntaxError (which previously caused user toasts with parse errors)
     expect(html502.json()).rejects.toThrow();
   });
 
@@ -36,7 +34,6 @@ describe("JSON Parsing & TorBox Error Handling", () => {
       headers: { "Content-Type": "application/json" },
     });
 
-    // Calling res.json() directly throws SyntaxError
     expect(empty504.json()).rejects.toThrow();
   });
 

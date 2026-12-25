@@ -1,9 +1,6 @@
 "use client";
 
 import { useDeferredValue, useEffect, useState, useCallback, useRef } from "react";
-import { Film, Tv, Search, LayoutGrid, List, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { MoviesGrid } from "@/components/movies-grid";
 import { TvShowsGrid } from "@/components/tv-shows-grid";
 import { TvShowDetail } from "@/components/tv-show-detail";
@@ -42,35 +39,58 @@ export function FileBrowser({
   initialShowId = null,
   initialQuery = "",
 }: FileBrowserProps) {
-  const { viewMode, setViewMode, hydrateViewMode } = useFileStore();
-  const [activeTab, setActiveTab] = useState<"movies" | "tv">(() => {
-    if (initialTab) return initialTab;
-    if (typeof window !== "undefined") {
-      const saved = sessionStorage.getItem("webdoma_activeTab");
-      return saved === "tv" ? "tv" : "movies";
-    }
-    return "movies";
-  });
-  const [selectedShowId, setSelectedShowId] = useState<number | null>(initialShowId);
+  const {
+    activeTab,
+    selectedShowId,
+    searchQuery,
+    setActiveTab,
+    hydrateActiveTab,
+    setSelectedShowId,
+    setIsNavScrolled,
+    hydrateViewMode,
+    setSearchQuery,
+  } = useFileStore();
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const [isInitialized, setIsInitialized] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [searchQuery, setSearchQuery] = useState(initialQuery);
   const debouncedSearchQuery = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
   const appliedSearchQuery = searchQuery.trim() === "" ? "" : debouncedSearchQuery;
   const deferredSearchQuery = useDeferredValue(appliedSearchQuery);
 
   useEffect(() => {
+    let cancelled = false;
     hydrateViewMode();
-  }, [hydrateViewMode]);
+    if (initialTab) {
+      setActiveTab(initialTab);
+    } else {
+      hydrateActiveTab();
+    }
+    setSelectedShowId(initialShowId);
+    setSearchQuery(initialQuery);
+    Promise.resolve().then(() => {
+      if (!cancelled) setIsInitialized(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    initialTab,
+    initialShowId,
+    initialQuery,
+    hydrateViewMode,
+    hydrateActiveTab,
+    setActiveTab,
+    setSelectedShowId,
+    setSearchQuery,
+  ]);
 
-  const handleSelectShow = useCallback((mediaId: number) => {
-    setSelectedShowId(mediaId);
-  }, []);
-
-  useEffect(() => {
-    sessionStorage.setItem("webdoma_activeTab", activeTab);
-  }, [activeTab]);
+  const handleSelectShow = useCallback(
+    (mediaId: number) => {
+      setSelectedShowId(mediaId);
+    },
+    [setSelectedShowId]
+  );
 
   useEffect(() => {
     if (!isLoading && selectedShowId == null && scrollRef.current) {
@@ -78,23 +98,38 @@ export function FileBrowser({
       if (savedScroll) {
         requestAnimationFrame(() => {
           if (scrollRef.current) {
-            scrollRef.current.scrollTop = parseInt(savedScroll, 10);
+            const top = parseInt(savedScroll, 10);
+            scrollRef.current.scrollTop = top;
+            setIsNavScrolled(top > 32);
           }
         });
+      } else {
+        setIsNavScrolled(scrollRef.current.scrollTop > 32);
       }
     }
-  }, [isLoading, activeTab, selectedShowId]);
+  }, [isLoading, activeTab, selectedShowId, setIsNavScrolled]);
+
+  useEffect(() => {
+    return () => {
+      setIsNavScrolled(false);
+    };
+  }, [setIsNavScrolled]);
 
   const handleScroll = useCallback(() => {
-    if (scrollRef.current && selectedShowId == null && !isLoading) {
-      if (scrollRef.current.scrollHeight > scrollRef.current.clientHeight) {
-        sessionStorage.setItem(
-          `webdoma_scroll_${activeTab}`,
-          scrollRef.current.scrollTop.toString()
-        );
+    const el = scrollRef.current;
+    if (!el) return;
+
+    const top = el.scrollTop;
+    const prev = useFileStore.getState().isNavScrolled;
+    if (!prev && top > 32) setIsNavScrolled(true);
+    else if (prev && top < 12) setIsNavScrolled(false);
+
+    if (selectedShowId == null && !isLoading) {
+      if (el.scrollHeight > el.clientHeight) {
+        sessionStorage.setItem(`webdoma_scroll_${activeTab}`, top.toString());
       }
     }
-  }, [activeTab, selectedShowId, isLoading]);
+  }, [activeTab, selectedShowId, isLoading, setIsNavScrolled]);
 
   const [movies, setMovies] = useState<MovieGroup[]>([]);
   const [tvShows, setTvShows] = useState<TvShowItem[]>([]);
@@ -170,6 +205,7 @@ export function FileBrowser({
   );
 
   useEffect(() => {
+    if (!isInitialized) return;
     let cancelled = false;
     Promise.resolve().then(() => {
       if (!cancelled) void loadLibrary();
@@ -177,9 +213,10 @@ export function FileBrowser({
     return () => {
       cancelled = true;
     };
-  }, [loadLibrary]);
+  }, [isInitialized, loadLibrary]);
 
   useEffect(() => {
+    if (!isInitialized) return;
     const handleVisibilityChange = () => {
       if (document.visibilityState === "visible") {
         loadLibrary();
@@ -187,15 +224,16 @@ export function FileBrowser({
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
     return () => document.removeEventListener("visibilitychange", handleVisibilityChange);
-  }, [loadLibrary]);
+  }, [isInitialized, loadLibrary]);
 
   useEffect(() => {
+    if (!isInitialized) return;
     const handleFilesUpdated = () => {
       loadLibrary(true);
     };
     window.addEventListener("torrent-files-updated", handleFilesUpdated);
     return () => window.removeEventListener("torrent-files-updated", handleFilesUpdated);
-  }, [loadLibrary]);
+  }, [isInitialized, loadLibrary]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -226,7 +264,7 @@ export function FileBrowser({
 
       if (e.key === "Tab") {
         e.preventDefault();
-        setActiveTab((prev) => (prev === "movies" ? "tv" : "movies"));
+        setActiveTab(activeTabRef.current === "movies" ? "tv" : "movies");
         setSelectedShowId(null);
         return;
       }
@@ -303,149 +341,41 @@ export function FileBrowser({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedShowId]);
+  }, [selectedShowId, setActiveTab, setSelectedShowId, setSearchQuery]);
 
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div
+      className="flex-1 overflow-y-auto scroll-pt-20 px-4 md:px-6 pb-6 pt-[84px]"
+      ref={scrollRef}
+      onScroll={handleScroll}
+    >
       {selectedShowId == null && (
-        <div className="shrink-0 px-4 md:px-6 pt-3 md:pt-4 bg-background/40 backdrop-blur-md z-10 relative">
+        <div className="mb-4 empty:hidden">
           <ContinueWatchingRow playerProtocol={playerProtocol} />
         </div>
       )}
 
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 px-4 md:px-6 py-3 bg-background/40 backdrop-blur-md shrink-0 z-10 relative">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1 sm:gap-1.5 bg-muted p-1 rounded-xl shadow-[inset_0_1px_3px_rgba(0,0,0,0.1)] min-w-0 shrink">
-            <Button
-              variant={activeTab === "movies" ? "default" : "ghost"}
-              size="sm"
-              onClick={() => {
-                setActiveTab("movies");
-                setSelectedShowId(null);
-              }}
-              className="gap-1.5 sm:gap-2 rounded-lg text-[11px] sm:text-xs font-semibold cursor-pointer px-2.5 sm:px-3 min-w-0 shrink-0"
-            >
-              <Film size={14} className="shrink-0" />
-              <span className="truncate">Movies</span>
-            </Button>
-
-            <Button
-              variant={activeTab === "tv" ? "default" : "ghost"}
-              size="sm"
-              onClick={() => {
-                setActiveTab("tv");
-                setSelectedShowId(null);
-              }}
-              className="gap-1.5 sm:gap-2 rounded-lg text-[11px] sm:text-xs font-semibold cursor-pointer px-2.5 sm:px-3 min-w-0 shrink-0"
-            >
-              <Tv size={14} className="shrink-0" />
-              <span className="truncate">TV Shows</span>
-            </Button>
-          </div>
-
-          <div className="sm:hidden flex items-center bg-muted rounded-xl p-1 shrink-0">
-            <Button
-              variant={viewMode === "grid" ? "secondary" : "ghost"}
-              size="icon"
-              className="h-7 w-7 rounded-lg cursor-pointer"
-              onClick={() => setViewMode("grid")}
-              title="Grid View"
-              aria-label="Grid View"
-            >
-              <LayoutGrid size={14} />
-            </Button>
-            <Button
-              variant={viewMode === "list" ? "secondary" : "ghost"}
-              size="icon"
-              className="h-7 w-7 rounded-lg cursor-pointer"
-              onClick={() => setViewMode("list")}
-              title="List View"
-              aria-label="List View"
-            >
-              <List size={14} />
-            </Button>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          {selectedShowId == null && (
-            <div className="relative flex-1 sm:w-64">
-              <Search
-                size={15}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                id="global-search-input"
-                placeholder={`Search ${activeTab === "movies" ? "movies" : "TV shows"}...`}
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 pr-8 h-9 bg-muted border-0 focus-visible:ring-1 focus-visible:ring-primary/50 text-xs rounded-xl shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)] transition-all"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery("")}
-                  aria-label="Clear search"
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
-          )}
-
-          <div className="hidden sm:flex items-center bg-muted rounded-xl p-1 shrink-0">
-            <Button
-              variant={viewMode === "grid" ? "secondary" : "ghost"}
-              size="icon"
-              className="h-7 w-7 rounded-lg cursor-pointer"
-              onClick={() => setViewMode("grid")}
-              title="Grid View"
-              aria-label="Grid View"
-            >
-              <LayoutGrid size={14} />
-            </Button>
-            <Button
-              variant={viewMode === "list" ? "secondary" : "ghost"}
-              size="icon"
-              className="h-7 w-7 rounded-lg cursor-pointer"
-              onClick={() => setViewMode("list")}
-              title="List View"
-              aria-label="List View"
-            >
-              <List size={14} />
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      <div
-        className="flex-1 overflow-y-auto px-4 md:px-6 pb-6 pt-2"
-        ref={scrollRef}
-        onScroll={handleScroll}
-      >
-        {selectedShowId != null && activeTab === "tv" ? (
-          <TvShowDetail
-            showId={selectedShowId}
-            playerProtocol={playerProtocol}
-            onBack={() => setSelectedShowId(null)}
-          />
-        ) : activeTab === "movies" ? (
-          <MoviesGrid
-            movies={movies}
-            isLoading={isLoading}
-            searchQuery={deferredSearchQuery}
-            playerProtocol={playerProtocol}
-          />
-        ) : (
-          <TvShowsGrid
-            shows={tvShows}
-            isLoading={isLoading}
-            searchQuery={deferredSearchQuery}
-            onSelectShow={handleSelectShow}
-          />
-        )}
-      </div>
+      {selectedShowId != null && activeTab === "tv" ? (
+        <TvShowDetail
+          showId={selectedShowId}
+          playerProtocol={playerProtocol}
+          onBack={() => setSelectedShowId(null)}
+        />
+      ) : activeTab === "movies" ? (
+        <MoviesGrid
+          movies={movies}
+          isLoading={isLoading}
+          searchQuery={deferredSearchQuery}
+          playerProtocol={playerProtocol}
+        />
+      ) : (
+        <TvShowsGrid
+          shows={tvShows}
+          isLoading={isLoading}
+          searchQuery={deferredSearchQuery}
+          onSelectShow={handleSelectShow}
+        />
+      )}
     </div>
   );
 }

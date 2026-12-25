@@ -3,9 +3,6 @@ interface WatchedProgressBarProps {
   completed?: boolean;
 }
 
-/**
- * Thin full-width progress bar shown at the bottom of a media card.
- */
 export function WatchedProgressBar({ percent, completed = false }: WatchedProgressBarProps) {
   const isVisible = percent !== null && percent > 0 && !completed;
 

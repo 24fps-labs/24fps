@@ -1,19 +1,18 @@
 /**
  * lib/tmdb.ts
- * TMDB search + result ranking (LIB_FIX_PLAN.md Phase 3).
+ * TMDB search and result ranking.
  *
  * Why this exists:
- * - The old sync code took `results[0]` from TMDB relevance ordering, which matched
- *   "Enemy.2013" to "Enemy Empire" (TMDB id 344656) instead of "Enemy" (id 522815/181886).
- * - TMDB requests were never retried and `res.ok` was never checked, so transient failures
- *   silently demoted files to media_type "other" (items "disappeared" from the library).
+ * - Taking `results[0]` from TMDB relevance ordering matched "Enemy.2013" to
+ *   "Enemy Empire" (TMDB id 344656) instead of "Enemy" (id 522815/181886).
+ * - Without retries and `res.ok` checks, transient failures silently demoted
+ *   files to media_type "other".
  *
  * Guarantees:
  * - HTTP 429/5xx and network errors are retried with backoff (Retry-After honored).
  * - Results are ranked: exact normalized title match wins, then scored fuzzy match with a
- *   strict threshold. A year from the filename is a strong signal ("Enemy Empire" passed the
- *   old year *filter* because of its 2013-12-27 release date — we now score the candidate's
- *   actual release year instead of trusting the filter).
+ *   strict threshold. Candidate release years are scored directly instead of trusting
+ *   TMDB's year filter.
  * - Distinguishes { match } / { no-match } / { error } so callers never demote known-type
  *   files to "other" because of an API hiccup.
  */
@@ -47,8 +46,6 @@ export type TmdbSearchOutcome =
 function tmdbApiKey(): string | undefined {
   return process.env.TMDB_API_KEY;
 }
-
-// ── HTTP layer ──────────────────────────────────────────────────────────────────
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -110,8 +107,6 @@ async function tmdbGet(
   }
   throw lastError ?? new Error(`TMDB request failed: ${path}`);
 }
-
-// ── Title normalization + scoring ───────────────────────────────────────────────
 
 export function normalizeTitle(s: string): string {
   return s
@@ -507,27 +502,20 @@ export function pickBestCandidate(
       const yearMatches = containsMatches.filter((c) => c.year === opts.year);
       if (yearMatches.length === 1) return yearMatches[0];
       if (yearMatches.length > 1) {
-        // Ambiguous: multiple different containing titles released in the same year.
-        // Strategy 2: do not guess blindly!
         return null;
       }
 
-      // Close year (+/- 1) match if exactly one
       const closeYearMatches = containsMatches.filter((c) => {
         if (!c.year) return false;
         return Math.abs(Number(c.year) - Number(opts.year)) <= 1;
       });
       if (closeYearMatches.length === 1) return closeYearMatches[0];
     }
-    // Strategy 2: If we do NOT have the year (or ambiguous/unmatched), do NOT guess!
     return null;
   }
 
-  // Pass 3: No match
   return null;
 }
-
-// ── Search ──────────────────────────────────────────────────────────────────────
 
 interface RawSearchItem {
   id: number;

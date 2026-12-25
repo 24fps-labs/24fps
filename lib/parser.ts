@@ -3,7 +3,7 @@
  * Ported from torbox-organizer for DoMa Web.
  * Parses media filenames into Movie, TV, or Other metadata without filesystem or API dependencies.
  *
- * Hardening (see LIB_FIX_PLAN.md Phase 2):
+ * Parsing rules:
  * - Bracket groups `(…)`/`[…]`/`{…}` are extracted first. A bare 4-digit year
  *   (e.g. "(2021)") is kept as a year hint; anything else (e.g. "[Cunnysseur]") is discarded.
  * - Blacklist tokens (quality/source/codec/audio/release-meta/release-groups) are stripped
@@ -59,18 +59,13 @@ const BLACKLIST_PHRASES: RegExp[] = [
 
 /** Single tokens that must never reach a TMDB query. Matched case-insensitively. */
 const BLACKLIST_TOKENS = new Set([
-  // Quality / resolution
   "2160p", "1080p", "1080i", "720p", "576p", "480p", "360p", "4k", "uhd", "sdr", "hd",
-  // Source
   "bluray", "blu", "ray", "bd", "brrip", "bdrip", "web", "webdl", "webrip", "webdlrip", "hdrip",
   "dvdrip", "dvd", "hdtv", "pdvd", "remux", "bdremux", "rip",
-  // Codec / dynamic range
   "hevc", "h264", "h265", "x264", "x265", "avc", "av1", "10bit", "8bit", "hi10p", "hi10",
   "dv", "hdr", "hdr10", "hdr10plus", "dolby", "vision", "atmos",
-  // Audio
   "truehd", "ddp", "dd", "ddplus", "ac3", "eac3", "aac", "flac", "dts", "ma", "lpcm",
   "5.1", "7.1", "2.0", "1.0", "2ch", "6ch", "8ch", "dual", "audio",
-  // Release meta
   "repack", "proper", "extended", "remastered", "uncut", "complete", "final", "internal",
   "fixed", "hybrid", "upscale", "upscaled", "multi", "subs", "subbed", "dubbed", "dub",
   "fanres", "sample", "proof", "obfuscated", "rarbg", "nogrp", "shento", "framestor",
@@ -242,7 +237,7 @@ function scanDashEpisodes(text: string): number[] | null {
   const m = DASH_EPISODE_RE.exec(text);
   if (!m) return null;
   const num = parseInt(m[1], 10);
-  if (num >= 1900 && num <= 2099) return null; // Year, not an episode
+  if (num >= 1900 && num <= 2099) return null;
   const eps = [num];
   if (m[2]) {
     const endNum = parseInt(m[2], 10);
@@ -396,10 +391,8 @@ export function parseMediaFilename(filename: string): ParsedMedia {
   const extension = lastDot !== -1 ? filename.slice(lastDot + 1).toLowerCase() : "";
   const base = lastDot !== -1 ? filename.slice(0, lastDot) : filename;
 
-  // 1. Extract bracket groups: "(2021)" kept as year hint, "[Cunnysseur]" discarded.
   const { cleaned: baseNoBrackets, bracketYear, bracketYearIndex } = extractBrackets(base);
 
-  // 2. TV detection runs on the bracket-cleaned base.
   const detection = detectSeasonEpisode(baseNoBrackets);
 
   if (detection) {
@@ -421,7 +414,6 @@ export function parseMediaFilename(filename: string): ParsedMedia {
     };
   }
 
-  // 3. Movie path: find year markers on the bracket-cleaned base.
   let yearMatches: RegExpExecArray[] = [];
   let match: RegExpExecArray | null;
   YEAR_RE.lastIndex = 0;

@@ -147,7 +147,7 @@ export function IssuesView() {
   }, [reports, statusFilter]);
 
   return (
-    <div className="mx-auto w-full max-w-4xl px-4 py-6 md:px-6 md:py-8 space-y-6">
+    <div className="mx-auto w-full max-w-4xl px-4 pt-[84px] pb-6 md:px-6 md:pt-[88px] md:pb-8 space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-display font-bold tracking-tight flex items-center gap-2.5">

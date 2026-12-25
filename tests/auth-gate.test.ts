@@ -1,6 +1,10 @@
 import { describe, test, expect, beforeEach, afterEach } from "bun:test";
 import { NextRequest } from "next/server";
-import { sanitizeRedirectPath } from "../lib/auth-utils";
+import {
+  sanitizeRedirectPath,
+  usernameSchema,
+  passwordSchema,
+} from "../lib/auth-utils";
 import { mintPlayToken, verifyPlayToken } from "../lib/crypto";
 import { validateETag } from "../lib/library-etag";
 
@@ -64,5 +68,17 @@ describe("Auth redirects, play tokens & library ETag security", () => {
       headers: { "if-none-match": 'W/"lib-1-different"' },
     });
     expect(validateETag(miss, etag)).toBeNull();
+  });
+
+  test("usernameSchema and passwordSchema enforce account rules", () => {
+    expect(usernameSchema.safeParse("  alice_01.ok-2  ").success).toBe(true);
+    expect(usernameSchema.parse("  alice_01  ")).toBe("alice_01");
+    expect(usernameSchema.safeParse("ab").success).toBe(false);
+    expect(usernameSchema.safeParse("a".repeat(33)).success).toBe(false);
+    expect(usernameSchema.safeParse("bad name!").success).toBe(false);
+
+    expect(passwordSchema.safeParse("1234567").success).toBe(false);
+    expect(passwordSchema.safeParse("12345678").success).toBe(true);
+    expect(passwordSchema.safeParse("a".repeat(101)).success).toBe(false);
   });
 });

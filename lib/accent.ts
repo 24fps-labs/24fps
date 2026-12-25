@@ -53,7 +53,6 @@ export function accentForeground(hex: string): string {
     : "oklch(0.98 0.01 70)";
 }
 
-/** Apply an accent hex to the document's CSS variables, using the hex verbatim. */
 export function applyAccent(hex: string): void {
   const normalized = normalizeHex(hex) || DEFAULT_ACCENT;
   const style = document.documentElement.style;
@@ -62,12 +61,34 @@ export function applyAccent(hex: string): void {
   style.setProperty("--primary-foreground", accentForeground(normalized));
 }
 
-/** Read the stored accent, falling back to the default. */
+/** Return the stored custom accent override, or null when using the theme default. */
+export function getCustomAccent(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
+    return stored ? normalizeHex(stored) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remove any custom accent override so the active theme's default accent takes effect. */
+export function clearStoredAccent(): void {
+  if (typeof window !== "undefined") {
+    try {
+      localStorage.removeItem(ACCENT_STORAGE_KEY);
+    } catch {}
+  }
+  if (typeof document !== "undefined") {
+    const style = document.documentElement.style;
+    style.removeProperty("--primary");
+    style.removeProperty("--ring");
+    style.removeProperty("--primary-foreground");
+  }
+}
+
 export function getStoredAccent(): string {
-  if (typeof window === "undefined") return DEFAULT_ACCENT;
-  const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
-  const hex = stored ? normalizeHex(stored) : null;
-  return hex || DEFAULT_ACCENT;
+  return getCustomAccent() || DEFAULT_ACCENT;
 }
 
 export function storeAccent(hex: string): void {

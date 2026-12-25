@@ -12,7 +12,6 @@ export function RemotePlayListener() {
                 const payload = JSON.parse(event.data);
                 toast.info(`Request received for playback in ${payload.player.toUpperCase()}`);
 
-                // Directly post to Aemond on your local machine
                 const res = await fetch("http://localhost:9070/play", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },

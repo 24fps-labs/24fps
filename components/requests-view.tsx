@@ -13,7 +13,7 @@ import {
   Plus,
   RefreshCw,
   Search,
-  Sparkles,
+  BookmarkPlus,
   ThumbsUp,
   Tv,
   X,
@@ -368,12 +368,12 @@ export function RequestsView() {
   }, [requests, feedFilter]);
 
   return (
-    <div className="mx-auto w-full max-w-5xl px-4 py-6 md:px-6 md:py-8 space-y-8">
+    <div className="mx-auto w-full max-w-5xl px-4 pt-[84px] pb-6 md:px-6 md:pt-[88px] md:pb-8 space-y-8">
       <section className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-display font-bold tracking-tight flex items-center gap-2.5">
-              <Sparkles size={22} className="text-primary" />
+              <BookmarkPlus size={22} className="text-primary" />
               Media Requests
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
@@ -657,7 +657,7 @@ export function RequestsView() {
         ) : filteredRequests.length === 0 ? (
           <Card className="border-dashed border-border/70 bg-card/40">
             <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-              <Sparkles size={34} className="text-muted-foreground/40 mb-2.5" />
+              <BookmarkPlus size={34} className="text-muted-foreground/40 mb-2.5" />
               <p className="text-base font-semibold">
                 {requests.length === 0
                   ? "No requests yet"
@@ -828,7 +828,7 @@ export function RequestsView() {
               {dialogTarget?.isUpvote ? (
                 <ThumbsUp size={16} className="text-primary" />
               ) : (
-                <Sparkles size={16} className="text-primary" />
+                <BookmarkPlus size={16} className="text-primary" />
               )}
               {dialogTarget?.isUpvote ? "Upvote Media Request" : "Request Title"}
             </DialogTitle>

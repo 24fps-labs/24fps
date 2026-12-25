@@ -228,6 +228,68 @@ export async function updateUserPreferredPlayer(userId: number, preferredPlayer:
     .where(eq(users.id, userId));
 }
 
+export async function getUserPasswordHash(userId: number): Promise<string | null> {
+  const db = getDb();
+  const [row] = await db
+    .select({ passwordHash: users.passwordHash })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+
+  return row?.passwordHash ?? null;
+}
+
+export type UpdateUsernameResult =
+  | { ok: true; user: SafeUser }
+  | { ok: false; reason: "USERNAME_TAKEN" | "NOT_FOUND" };
+
+export async function updateUserUsername(
+  userId: number,
+  username: string
+): Promise<UpdateUsernameResult> {
+  const db = getDb();
+  const trimmed = username.trim();
+
+  try {
+    const [updated] = await db
+      .update(users)
+      .set({
+        username: trimmed,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
+      .returning(SAFE_USER_SELECT);
+
+    if (!updated) {
+      return { ok: false, reason: "NOT_FOUND" };
+    }
+    return { ok: true, user: updated };
+  } catch (err: unknown) {
+    if (extractPgErrorCode(err) === "23505") {
+      return { ok: false, reason: "USERNAME_TAKEN" };
+    }
+    throw err;
+  }
+}
+
+export async function updateUserPassword(
+  userId: number,
+  passwordHash: string
+): Promise<SafeUser | null> {
+  const db = getDb();
+  const [updated] = await db
+    .update(users)
+    .set({
+      passwordHash,
+      sessionVersion: sql`${users.sessionVersion} + 1`,
+      updatedAt: new Date(),
+    })
+    .where(eq(users.id, userId))
+    .returning(SAFE_USER_SELECT);
+
+  return updated ?? null;
+}
+
 export async function getAccountById(torboxAccountId: number) {
   const db = getDb();
   try {
@@ -1273,7 +1335,6 @@ export async function createOrVoteMediaRequest(
 ) {
   const db = dbOverride ?? getDb();
 
-  // Check if title already exists in active curated library
   const [available] = await db
     .select({ mediaId: media.id })
     .from(media)

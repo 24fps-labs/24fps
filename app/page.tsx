@@ -27,7 +27,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
 
   return (
     <div className="flex flex-col h-screen overflow-hidden bg-background">
-      <TopNavbar username={user.username} />
+      <TopNavbar username={user.username} initialTab={initialTab} />
       <main className="flex-1 overflow-hidden flex flex-col">
         <FileBrowser
           key={`${initialTab ?? ""}:${parsedShowId ?? ""}:${initialQuery}`}
