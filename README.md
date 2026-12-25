@@ -1,51 +1,47 @@
 <h1 align="center">Relay</h1>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Next.js-black?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js" />
-  <img src="https://img.shields.io/badge/Bun-black?style=for-the-badge&logo=bun&logoColor=white" alt="Bun" />
+  The viewer client for Relay, a curated Movies &amp; TV web app where we maintain media for the world.
 </p>
 
 <p align="center">
-  <img src="./preview.png" alt="Preview" width="100%" />
+  <img src="https://img.shields.io/badge/Next.js-black?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js" />
+  <img src="https://img.shields.io/badge/Bun-black?style=for-the-badge&logo=bun&logoColor=white" alt="Bun" />
+  <img src="https://img.shields.io/badge/Tailwind_CSS-black?style=for-the-badge&logo=tailwindcss&logoColor=white" alt="Tailwind CSS" />
+  <img src="https://img.shields.io/badge/PostgreSQL-black?style=for-the-badge&logo=postgresql&logoColor=white" alt="PostgreSQL" />
 </p>
 
-Relay is a high-performance web interface designed for browsing, streaming, and downloading files directly from your TorBox cloud storage. It works in tandem with a specialized local daemon to bypass browser constraints, handing off media streams directly to native desktop players for an optimal, high-quality playback experience.
+<p align="center">
+  <img src="./preview_1.png" alt="Relay movies catalog grid" width="100%" />
+</p>
 
-## Environment Configuration
+<p align="center">
+  <img src="./preview_2.png" alt="Relay movie detail bottom sheet over blurred catalog" width="100%" />
+</p>
 
-Before attempting to run the application locally, you must configure the environment variables. Please refer to `.env.example` in the root directory for the exact keys required. **You must create and fill up your own `.env` file for the application to function correctly.**
+## Quick Start (Local Development)
 
-- `TMDB_API_KEY`: Used to fetch rich metadata for movies and TV shows.
-- `SESSION_SECRET`: The secret key utilized to encrypt session cookies.
-- `TB_SB_ANON_KEY`: The Supabase GoTrue anonymous key required for TorBox API authentication.
+Most viewers just use the hosted site. To run this client locally:
 
-## Running the Application
+```bash
+bun install
+cp .env.example .env
+bun run dev
+```
 
-There are currently only three official ways to run Relay. 
+### Environment Variables
 
-**Note: There is no Docker implementation available to run this application at this time.**
+| Variable | Purpose |
+| :--- | :--- |
+| `DATABASE_URL` | PostgreSQL (Neon) connection string shared with the Relay admin service |
+| `SESSION_SECRET` | Secret used to encrypt `iron-session` cookies and sign playback tokens |
+| `TMDB_API_KEY` | TMDB API key for title request search and backdrop fallback |
+| `TB_SB_ANON_KEY` | Anon key used for media backend authentication |
+| `LOG_LEVEL` | Optional Pino log level (default: `info`) |
 
-To utilize local playback features in any of the setups below, you must download and run the Aemond local daemon on your host machine. You can find the daemon repository here: [Sn3hil/relay-aemond](https://github.com/Sn3hil/webdoma-aemond)
+### Scripts
 
-### 1. Hosted Instance with Local Daemon
-
-The most straightforward method is to use the official hosted instance alongside your local daemon.
-
-- Visit the live application: [https://relay.kshiyo.dpdns.org/](https://relay.kshiyo.dpdns.org/)
-- Clone, build, and run the `relay-aemond` daemon on your local machine.
-- The web application will securely communicate with your local daemon to launch media players.
-
-### 2. Independent Local Setup
-
-If you wish to host the web interface locally, you can run the application and the daemon as two separate processes.
-
-- Clone this repository and install the dependencies using Bun.
-- Create and fill up your `.env` file based on `.env.example`.
-- Start the development server using Bun.
-- Clone and start the `relay-aemond` daemon separately on your machine.
-- Access the local web interface to interact with your TorBox storage.
-
-- Clone the orchestrator repository: [shubham-021/relay-orch](https://github.com/shubham-021/relay-orch)
-- Install the workspace dependencies.
-- Ensure all necessary environment variables are filled out in the project.
-- Launch both the site and the daemon with a single command.
+- `bun run dev` — Start the Next.js dev server
+- `bun run build` — Production build
+- `bun run start` — Start the production server
+- `bun test tests` — Run the test suite

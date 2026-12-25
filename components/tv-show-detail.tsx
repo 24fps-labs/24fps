@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
-import { ArrowLeft, Play, Download, Copy, Tv, Layers, Users, MoreVertical, Flag, Check } from "lucide-react";
+import { useEffect, useState, useCallback, useMemo } from "react";
+import { ArrowLeft, Tv, Layers, Flag, Check, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { toast } from "sonner";
@@ -13,43 +13,22 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useFileStore } from "@/lib/store";
 import { WatchedProgressBar } from "@/components/watched-progress-bar";
 import { ReportIssueDialog } from "@/components/report-issue-dialog";
-import { ReleaseMetaRow } from "@/components/release-meta-row";
+import {
+  MediaDetailDrawer,
+  type MediaActionType,
+  type MediaDrawerItem,
+  type MediaDrawerVersion,
+} from "@/components/media-detail-drawer";
 import type {
   TvEpisodeGroup,
-  TvEpisodeVersion,
   TvSeasonGroup,
   TvShowDetailResponse,
 } from "@/lib/types";
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
 
 interface TvShowDetailProps {
   showId: number;
   playerProtocol: string;
   onBack: () => void;
-}
-
-type ActionType = "stream" | "copy" | "download" | "syncplay" | "report";
-
-function useCompactActions() {
-  const [compact, setCompact] = useState(false);
-  useEffect(() => {
-    const check = () => setCompact(window.innerWidth < 640);
-    check();
-    window.addEventListener("resize", check);
-    return () => window.removeEventListener("resize", check);
-  }, []);
-  return compact;
 }
 
 function getUniqueResolutions(versions: { resolution: string | null }[]): string[] {
@@ -65,9 +44,12 @@ function getUniqueResolutions(versions: { resolution: string | null }[]): string
   return out;
 }
 
+function episodeKey(ep: TvEpisodeGroup): string {
+  return `${ep.season_number}:${ep.episode_number}:${ep.episode_end_number ?? ""}`;
+}
+
 export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailProps) {
   const { viewMode } = useFileStore();
-  const compactActions = useCompactActions();
 
   const [showInfo, setShowInfo] = useState<TvShowDetailResponse["show"] | null>(null);
   const [seasons, setSeasons] = useState<TvSeasonGroup[]>([]);
@@ -75,11 +57,7 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [actionState, setActionState] = useState<{
-    episode: TvEpisodeGroup;
-    action: ActionType;
-  } | null>(null);
-
+  const [selectedEpisodeKey, setSelectedEpisodeKey] = useState<string | null>(null);
   const [reportTarget, setReportTarget] = useState<{
     mediaId: number;
     fileId: number | null;
@@ -142,6 +120,7 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector("[role='dialog']")) return;
       const activeTag = document.activeElement?.tagName.toLowerCase();
       if (
         activeTag === "input" ||
@@ -176,7 +155,37 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [seasons]);
 
-  const handleCopyLink = useCallback(async (v: TvEpisodeVersion) => {
+  const selectedEpisode = useMemo(() => {
+    if (!selectedEpisodeKey) return null;
+    for (const season of seasons) {
+      const found = season.episodes.find((ep) => episodeKey(ep) === selectedEpisodeKey);
+      if (found) return found;
+    }
+    return null;
+  }, [seasons, selectedEpisodeKey]);
+
+  const drawerItem: MediaDrawerItem | null = useMemo(() => {
+    if (!selectedEpisode || !showInfo) return null;
+    const epCode = `S${String(selectedEpisode.season_number).padStart(2, "0")}E${String(
+      selectedEpisode.episode_number
+    ).padStart(2, "0")}`;
+    return {
+      kind: "episode",
+      mediaId: showInfo.media_id,
+      tmdbId: showInfo.tmdbId,
+      title: selectedEpisode.episode_title,
+      subtitle: showInfo.showTitle,
+      episodeCode: epCode,
+      posterUrl: showInfo.posterUrl,
+      backdropUrl: showInfo.backdropUrl || selectedEpisode.still_url,
+      overview: selectedEpisode.episode_overview || showInfo.overview,
+      percent: selectedEpisode.percent,
+      completed: selectedEpisode.completed,
+      versions: selectedEpisode.versions,
+    };
+  }, [selectedEpisode, showInfo]);
+
+  const handleCopyLink = useCallback(async (v: MediaDrawerVersion) => {
     const { url: cdnUrl, error: err } = await requestQueuedCdnLink(v.file_id);
     if (!cdnUrl) {
       toast.error("Failed to copy link", { description: err || "Unable to generate CDN link" });
@@ -192,13 +201,13 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
   }, []);
 
   const handleStream = useCallback(
-    async (v: TvEpisodeVersion) => {
+    async (v: MediaDrawerVersion) => {
       await launchPlayback({ fileId: v.file_id, playerProtocol });
     },
     [playerProtocol]
   );
 
-  const handleDownload = useCallback(async (v: TvEpisodeVersion) => {
+  const handleDownload = useCallback(async (v: MediaDrawerVersion) => {
     const { url: cdnUrl, error: err } = await requestQueuedCdnLink(v.file_id);
     if (!cdnUrl) {
       toast.error("Download failed", { description: err || "Unable to generate CDN link" });
@@ -209,7 +218,7 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
   }, []);
 
   const handleSyncplay = useCallback(
-    async (v: TvEpisodeVersion) => {
+    async (v: MediaDrawerVersion) => {
       if (!LOCAL_DAEMON_PLAYERS.includes(playerProtocol)) return;
       const { url: cdnUrl, error: err } = await requestQueuedCdnLink(v.file_id);
       if (!cdnUrl) {
@@ -251,8 +260,8 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
     [playerProtocol]
   );
 
-  const executeAction = useCallback(
-    (action: ActionType, ep: TvEpisodeGroup, v: TvEpisodeVersion) => {
+  const handleDrawerAction = useCallback(
+    (action: MediaActionType, v: MediaDrawerVersion) => {
       switch (action) {
         case "stream":
           void handleStream(v);
@@ -267,29 +276,25 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
           void handleSyncplay(v);
           break;
         case "report":
-          if (showInfo) {
+          if (showInfo && selectedEpisode) {
+            const epCode = `S${String(selectedEpisode.season_number).padStart(2, "0")}E${String(
+              selectedEpisode.episode_number
+            ).padStart(2, "0")}`;
             setReportTarget({
               mediaId: showInfo.media_id,
               fileId: v.file_id,
-              label: `${showInfo.showTitle} · S${String(ep.season_number).padStart(2, "0")}E${String(ep.episode_number).padStart(2, "0")} (${v.label})`,
+              label: `${showInfo.showTitle} · ${epCode} (${v.filename})`,
             });
           }
           break;
       }
     },
-    [handleStream, handleCopyLink, handleDownload, handleSyncplay, showInfo]
+    [handleStream, handleCopyLink, handleDownload, handleSyncplay, showInfo, selectedEpisode]
   );
 
-  const onEpisodeAction = useCallback(
-    (ep: TvEpisodeGroup, action: ActionType) => {
-      if (ep.versions.length === 1) {
-        executeAction(action, ep, ep.versions[0]);
-      } else {
-        setActionState({ episode: ep, action });
-      }
-    },
-    [executeAction]
-  );
+  const handleCloseDrawer = useCallback(() => {
+    setSelectedEpisodeKey(null);
+  }, []);
 
   if (isLoading) {
     return (
@@ -423,6 +428,7 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
           }
         >
           {activeSeasonData.episodes.map((ep) => {
+            const epKey = episodeKey(ep);
             const epCode = `S${String(ep.season_number).padStart(2, "0")}E${String(
               ep.episode_number
             ).padStart(2, "0")}`;
@@ -431,118 +437,86 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
                 ? `${ep.versions.length} Versions`
                 : ep.versions[0]?.sizeFormatted ?? "";
             const resolutions = getUniqueResolutions(ep.versions);
-            const singleVersion = ep.versions.length === 1 ? ep.versions[0] : null;
-            const releaseTags = singleVersion?.release_tags?.trim();
 
             return viewMode === "list" ? (
               <div
-                key={`${ep.season_number}-${ep.episode_number}`}
+                key={epKey}
+                role="button"
                 tabIndex={0}
+                onClick={() => setSelectedEpisodeKey(epKey)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") onEpisodeAction(ep, "stream");
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedEpisodeKey(epKey);
+                  }
                 }}
-                className="navigable-card group relative flex flex-col md:flex-row md:items-center gap-3 md:gap-4 px-3.5 py-3 rounded-xl border border-border/50 bg-card hover:border-primary/40 hover:bg-accent/40 focus:border-primary focus:ring-2 focus:ring-primary focus:outline-none transition-all overflow-hidden cursor-pointer"
+                className="navigable-card group relative flex items-center gap-3.5 px-3.5 py-2.5 rounded-xl border border-border/50 bg-card hover:border-primary/40 hover:bg-accent/40 focus:border-primary focus:ring-2 focus:ring-primary focus:outline-none transition-all overflow-hidden cursor-pointer"
               >
-                <div className="flex items-start md:items-center gap-3.5 flex-1 min-w-0">
-                  <div className="w-24 aspect-video sm:w-28 shrink-0 rounded-lg bg-muted overflow-hidden relative border border-border/50">
-                    {ep.still_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={ep.still_url}
-                        alt={ep.episode_title}
-                        className="object-cover w-full h-full"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center text-muted-foreground">
-                        <Tv size={18} className="opacity-40" />
-                      </div>
-                    )}
-                  </div>
-
-                  <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
-                    <div className="flex flex-wrap items-center gap-2 min-w-0">
-                      <span className="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary shrink-0">
-                        {epCode}
-                      </span>
-                      <h3 className="max-w-full text-sm font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
-                        {ep.episode_title}
-                      </h3>
-                      {ep.completed ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 shrink-0">
-                          <Check size={10} />
-                          Watched
-                        </span>
-                      ) : ep.percent > 0 ? (
-                        <span className="inline-flex items-center rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary shrink-0">
-                          {Math.round(ep.percent)}%
-                        </span>
-                      ) : null}
-                    </div>
-
-                    {ep.episode_overview && (
-                      <p className="text-xs text-muted-foreground/85 line-clamp-1">
-                        {ep.episode_overview}
-                      </p>
-                    )}
-
-                    <ReleaseMetaRow
-                      resolutions={resolutions}
-                      releaseTags={releaseTags}
-                      sizeLabel={sizeSummary}
-                      className="mt-0.5"
+                <div className="w-24 aspect-video sm:w-28 shrink-0 rounded-lg bg-muted overflow-hidden relative border border-border/50">
+                  {ep.still_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={ep.still_url}
+                      alt={ep.episode_title}
+                      className="object-cover w-full h-full transition-transform duration-300 group-hover:scale-105"
+                      loading="lazy"
                     />
-                  </div>
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-muted-foreground">
+                      <Tv size={18} className="opacity-40" />
+                    </div>
+                  )}
                 </div>
 
-                <div className="flex items-center gap-1.5 shrink-0 opacity-80 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pb-0.5 md:pb-0">
-                  <Button
-                    size="sm"
-                    onClick={() => onEpisodeAction(ep, "stream")}
-                    className="h-8 flex-1 md:flex-none text-xs font-semibold gap-1.5 bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm cursor-pointer"
-                  >
-                    <Play size={13} className="fill-current" />
-                    Stream
-                  </Button>
-                  {LOCAL_DAEMON_PLAYERS.includes(playerProtocol) && (
-                    <Button
-                      size="icon"
-                      variant="outline"
-                      onClick={() => onEpisodeAction(ep, "syncplay")}
-                      className="h-8 w-8 shrink-0 text-xs text-amber-400 border-amber-500/30 hover:bg-amber-500/10 cursor-pointer"
-                      title="Syncplay with friends"
-                    >
-                      <Users size={13} />
-                    </Button>
+                <div className="flex-1 min-w-0 flex flex-col justify-center gap-1">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <span className="rounded-md bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary shrink-0">
+                      {epCode}
+                    </span>
+                    <h3 className="max-w-full text-sm font-bold tracking-tight text-foreground truncate group-hover:text-primary transition-colors">
+                      {ep.episode_title}
+                    </h3>
+                    {ep.completed ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 shrink-0">
+                        <Check size={10} />
+                        Watched
+                      </span>
+                    ) : ep.percent > 0 ? (
+                      <span className="inline-flex items-center rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary shrink-0 tabular-nums">
+                        {Math.round(ep.percent)}%
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {(resolutions.length > 0 || sizeSummary) && (
+                    <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground min-w-0">
+                      {resolutions.slice(0, 2).map((res) => (
+                        <span
+                          key={res}
+                          className="shrink-0 whitespace-nowrap rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-foreground/85 border border-border/50"
+                        >
+                          {res}
+                        </span>
+                      ))}
+                      {resolutions.length > 0 && sizeSummary && (
+                        <span
+                          aria-hidden="true"
+                          className="h-3 w-px shrink-0 bg-border/80"
+                        />
+                      )}
+                      {sizeSummary && (
+                        <span className="shrink-0 whitespace-nowrap tabular-nums">
+                          {sizeSummary}
+                        </span>
+                      )}
+                    </div>
                   )}
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    onClick={() => onEpisodeAction(ep, "copy")}
-                    className="h-8 w-8 shrink-0 text-xs border-border/60 bg-background/40 hover:bg-muted cursor-pointer"
-                    title="Copy Stream Link"
-                  >
-                    <Copy size={13} />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    onClick={() => onEpisodeAction(ep, "download")}
-                    className="h-8 w-8 shrink-0 text-xs border-border/60 bg-background/40 hover:bg-muted cursor-pointer"
-                    title="Download File"
-                  >
-                    <Download size={13} />
-                  </Button>
-                  <Button
-                    size="icon"
-                    variant="outline"
-                    onClick={() => onEpisodeAction(ep, "report")}
-                    className="h-8 w-8 shrink-0 text-xs border-border/60 bg-background/40 text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
-                    title="Report issue"
-                  >
-                    <Flag size={13} />
-                  </Button>
                 </div>
+
+                <ChevronRight
+                  size={16}
+                  className="shrink-0 text-muted-foreground/50 group-hover:text-primary group-hover:translate-x-0.5 transition-all"
+                />
 
                 <WatchedProgressBar
                   percent={ep.percent ?? null}
@@ -551,212 +525,82 @@ export function TvShowDetail({ showId, playerProtocol, onBack }: TvShowDetailPro
               </div>
             ) : (
               <Card
-                key={`${ep.season_number}-${ep.episode_number}`}
+                key={epKey}
+                role="button"
                 tabIndex={0}
+                onClick={() => setSelectedEpisodeKey(epKey)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") onEpisodeAction(ep, "stream");
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setSelectedEpisodeKey(epKey);
+                  }
                 }}
-                className="navigable-card group relative overflow-hidden rounded-xl border border-border/40 bg-card/40 hover:border-primary/40 transition-all flex flex-col justify-between focus:ring-4 focus:ring-primary focus:outline-none cursor-pointer"
+                className="navigable-card group relative overflow-hidden rounded-xl border border-border/40 bg-card hover:border-primary/40 hover:shadow-xl hover:shadow-primary/10 transition-all flex flex-col focus:ring-4 focus:ring-primary focus:outline-none cursor-pointer"
               >
-                <div>
-                  <div className="relative aspect-video w-full overflow-hidden bg-muted/40">
-                    {ep.still_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={ep.still_url}
-                        alt={ep.episode_title}
-                        className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted/50 to-muted/20 text-muted-foreground">
-                        <Tv size={36} className="opacity-30" />
-                      </div>
-                    )}
-
-                    <span className="absolute top-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md border border-white/10">
-                      {epCode}
-                    </span>
-
-                    <span className="absolute bottom-2 right-2 rounded-md bg-black/80 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md">
-                      {sizeSummary}
-                    </span>
-
-                    <div className="absolute top-2 right-2 z-30 flex items-center gap-1.5">
-                      {compactActions && (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <Button
-                              size="icon"
-                              className="h-8 w-8 rounded-full bg-transparent hover:bg-black/50 text-white cursor-pointer transition-colors ring-0 focus:outline-none"
-                            >
-                              <MoreVertical size={15} />
-                            </Button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent
-                            align="end"
-                            sideOffset={6}
-                            className="min-w-42.5 bg-popover/95 backdrop-blur-xl border-border/60 shadow-2xl rounded-xl p-1.5"
-                          >
-                            <DropdownMenuItem
-                              onClick={() => onEpisodeAction(ep, "stream")}
-                              className="gap-2.5 px-3 py-2.5 rounded-lg cursor-pointer text-sm font-medium hover:bg-violet-500/10 focus:bg-violet-500/10"
-                            >
-                              <Play size={14} className="text-violet-400 fill-violet-400" />
-                              Stream
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => onEpisodeAction(ep, "copy")}
-                              className="gap-2.5 px-3 py-2.5 rounded-lg cursor-pointer text-sm font-medium hover:bg-primary/10 focus:bg-primary/10"
-                            >
-                              <Copy size={14} className="text-muted-foreground" />
-                              Copy link
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => onEpisodeAction(ep, "download")}
-                              className="gap-2.5 px-3 py-2.5 rounded-lg cursor-pointer text-sm font-medium hover:bg-emerald-500/10 focus:bg-emerald-500/10"
-                            >
-                              <Download size={14} className="text-emerald-400" />
-                              Download
-                            </DropdownMenuItem>
-                            {LOCAL_DAEMON_PLAYERS.includes(playerProtocol) && (
-                              <DropdownMenuItem
-                                onClick={() => onEpisodeAction(ep, "syncplay")}
-                                className="gap-2.5 px-3 py-2.5 rounded-lg cursor-pointer text-sm font-medium hover:bg-amber-500/10 focus:bg-amber-500/10"
-                              >
-                                <Users size={14} className="text-amber-400" />
-                                Syncplay
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem
-                              onClick={() => onEpisodeAction(ep, "report")}
-                              className="gap-2.5 px-3 py-2.5 rounded-lg cursor-pointer text-sm font-medium hover:bg-muted focus:bg-muted"
-                            >
-                              <Flag size={14} className="text-muted-foreground" />
-                              Report issue
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
-                      )}
-                    </div>
-
-                    <WatchedProgressBar
-                      percent={ep.percent ?? null}
-                      completed={ep.completed}
+                <div className="relative aspect-video w-full overflow-hidden bg-muted/40">
+                  {ep.still_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={ep.still_url}
+                      alt={ep.episode_title}
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      loading="lazy"
                     />
-                  </div>
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted/50 to-muted/20 text-muted-foreground">
+                      <Tv size={36} className="opacity-30" />
+                    </div>
+                  )}
 
-                  <div className="p-4 space-y-1.5 flex-1">
-                    <h4 className="text-sm font-bold tracking-tight text-foreground line-clamp-1 group-hover:text-primary transition-colors">
-                      {ep.episode_title}
-                    </h4>
-                    {ep.episode_overview && (
-                      <p className="text-[11px] text-muted-foreground line-clamp-2 leading-relaxed">
-                        {ep.episode_overview}
-                      </p>
+                  <span className="absolute top-2 left-2 rounded-md bg-black/80 px-2 py-0.5 text-[10px] font-bold text-white backdrop-blur-md border border-white/10">
+                    {epCode}
+                  </span>
+
+                  {ep.versions.length > 1 && (
+                    <span className="absolute top-2 right-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-black/75 px-1.5 text-[10px] font-bold text-white backdrop-blur-md border border-white/10">
+                      {ep.versions.length}
+                    </span>
+                  )}
+
+                  <WatchedProgressBar
+                    percent={ep.percent ?? null}
+                    completed={ep.completed}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-2 px-3.5 py-3">
+                  <h4 className="min-w-0 truncate text-sm font-bold tracking-tight text-foreground group-hover:text-primary transition-colors">
+                    {ep.episode_title}
+                  </h4>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {ep.completed ? (
+                      <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
+                        <Check size={10} />
+                      </span>
+                    ) : ep.percent > 0 ? (
+                      <span className="rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary tabular-nums">
+                        {Math.round(ep.percent)}%
+                      </span>
+                    ) : null}
+                    {sizeSummary && (
+                      <span className="text-[11px] text-muted-foreground tabular-nums">
+                        {sizeSummary}
+                      </span>
                     )}
                   </div>
                 </div>
-
-                {!compactActions && (
-                  <div className="p-3 pt-0 flex items-center gap-1.5 border-t border-border/20 mt-auto shrink-0">
-                    <Button
-                      size="sm"
-                      onClick={() => onEpisodeAction(ep, "stream")}
-                      className="flex-1 h-8 text-xs font-semibold gap-1 bg-primary text-primary-foreground hover:bg-primary/90 shadow-md cursor-pointer"
-                    >
-                      <Play size={13} className="fill-current" />
-                      Stream
-                    </Button>
-                    {LOCAL_DAEMON_PLAYERS.includes(playerProtocol) && (
-                      <Button
-                        size="icon"
-                        variant="outline"
-                        onClick={() => onEpisodeAction(ep, "syncplay")}
-                        className="h-8 w-8 shrink-0 text-xs text-amber-400 border-amber-500/30 hover:bg-amber-500/10 cursor-pointer"
-                        title="Syncplay with friends"
-                      >
-                        <Users size={13} />
-                      </Button>
-                    )}
-                    <Button
-                      size="icon"
-                      variant="outline"
-                      onClick={() => onEpisodeAction(ep, "copy")}
-                      className="h-8 w-8 shrink-0 text-xs cursor-pointer"
-                      title="Copy Stream Link"
-                    >
-                      <Copy size={13} />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="outline"
-                      onClick={() => onEpisodeAction(ep, "download")}
-                      className="h-8 w-8 shrink-0 text-xs cursor-pointer"
-                      title="Download File"
-                    >
-                      <Download size={13} />
-                    </Button>
-                    <Button
-                      size="icon"
-                      variant="outline"
-                      onClick={() => onEpisodeAction(ep, "report")}
-                      className="h-8 w-8 shrink-0 text-xs text-muted-foreground hover:text-foreground cursor-pointer"
-                      title="Report issue"
-                    >
-                      <Flag size={13} />
-                    </Button>
-                  </div>
-                )}
               </Card>
             );
           })}
         </div>
       )}
 
-      <Dialog
-        open={!!actionState}
-        onOpenChange={(open) => {
-          if (!open) setActionState(null);
-        }}
-      >
-        <DialogContent className="sm:max-w-md bg-background/95 backdrop-blur-xl border-border/60">
-          <DialogHeader>
-            <DialogTitle className="capitalize">
-              {actionState?.action === "report"
-                ? "Select Version to Report"
-                : `Select Version to ${actionState?.action}`}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-2 mt-2">
-            {actionState?.episode.versions.map((v) => (
-              <Button
-                key={v.file_id}
-                variant="outline"
-                className="flex items-start justify-between h-auto py-3 px-4 hover:bg-muted/50 cursor-pointer text-left w-full gap-3"
-                onClick={() => {
-                  executeAction(actionState.action, actionState.episode, v);
-                  setActionState(null);
-                }}
-              >
-                <div className="flex flex-col gap-0.5 flex-1 min-w-0">
-                  <span className="font-medium text-sm whitespace-normal break-words leading-snug">
-                    {v.label}
-                  </span>
-                  {v.label !== v.filename && (
-                    <span className="text-[11px] text-muted-foreground truncate">
-                      {v.filename}
-                    </span>
-                  )}
-                </div>
-                <span className="text-muted-foreground text-xs font-mono shrink-0 whitespace-nowrap mt-0.5">
-                  {v.sizeFormatted}
-                </span>
-              </Button>
-            ))}
-          </div>
-        </DialogContent>
-      </Dialog>
+      <MediaDetailDrawer
+        item={drawerItem}
+        playerProtocol={playerProtocol}
+        onClose={handleCloseDrawer}
+        onExecuteAction={handleDrawerAction}
+      />
 
       <ReportIssueDialog
         open={!!reportTarget}

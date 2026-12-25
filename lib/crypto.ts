@@ -53,7 +53,7 @@ export function decrypt(ciphertext: string): string {
   return Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
 }
 
-// ── HMAC play tokens (daemon → server auth) ───────────────────────────────────
+// HMAC play tokens (daemon → server auth)
 // Format: "<base64url(payload)>.<hex(hmac-sha256)>" where payload is
 // { userId, sessionVersion, fileId, exp }.
 

@@ -3,7 +3,6 @@
 import { useDeferredValue, useEffect, useState, useCallback, useRef } from "react";
 import { MoviesGrid } from "@/components/movies-grid";
 import { TvShowsGrid } from "@/components/tv-shows-grid";
-import { TvShowDetail } from "@/components/tv-show-detail";
 import { ContinueWatchingRow } from "@/components/continue-watching-row";
 import { toast } from "sonner";
 import { getCachedData, setCachedData, clearLibraryCache } from "@/lib/library-cache";
@@ -86,14 +85,14 @@ export function FileBrowser({
   ]);
 
   const handleSelectShow = useCallback(
-    (mediaId: number) => {
+    (mediaId: number | null) => {
       setSelectedShowId(mediaId);
     },
     [setSelectedShowId]
   );
 
   useEffect(() => {
-    if (!isLoading && selectedShowId == null && scrollRef.current) {
+    if (!isLoading && scrollRef.current) {
       const savedScroll = sessionStorage.getItem(`webdoma_scroll_${activeTab}`);
       if (savedScroll) {
         requestAnimationFrame(() => {
@@ -107,7 +106,7 @@ export function FileBrowser({
         setIsNavScrolled(scrollRef.current.scrollTop > 32);
       }
     }
-  }, [isLoading, activeTab, selectedShowId, setIsNavScrolled]);
+  }, [isLoading, activeTab, setIsNavScrolled]);
 
   useEffect(() => {
     return () => {
@@ -124,12 +123,12 @@ export function FileBrowser({
     if (!prev && top > 32) setIsNavScrolled(true);
     else if (prev && top < 12) setIsNavScrolled(false);
 
-    if (selectedShowId == null && !isLoading) {
+    if (!isLoading) {
       if (el.scrollHeight > el.clientHeight) {
         sessionStorage.setItem(`webdoma_scroll_${activeTab}`, top.toString());
       }
     }
-  }, [activeTab, selectedShowId, isLoading, setIsNavScrolled]);
+  }, [activeTab, isLoading, setIsNavScrolled]);
 
   const [movies, setMovies] = useState<MovieGroup[]>([]);
   const [tvShows, setTvShows] = useState<TvShowItem[]>([]);
@@ -246,6 +245,10 @@ export function FileBrowser({
         Boolean(activeEl?.isContentEditable) ||
         Boolean(activeEl?.closest("header, [role='dialog'], [role='menu']"));
 
+      if (e.defaultPrevented || document.querySelector("[role='dialog']")) {
+        return;
+      }
+
       if (e.key === "Escape") {
         setSearchQuery("");
         activeEl?.blur();
@@ -349,19 +352,11 @@ export function FileBrowser({
       ref={scrollRef}
       onScroll={handleScroll}
     >
-      {selectedShowId == null && (
-        <div className="mb-4 empty:hidden">
-          <ContinueWatchingRow playerProtocol={playerProtocol} />
-        </div>
-      )}
+      <div className="mb-4 empty:hidden">
+        <ContinueWatchingRow playerProtocol={playerProtocol} />
+      </div>
 
-      {selectedShowId != null && activeTab === "tv" ? (
-        <TvShowDetail
-          showId={selectedShowId}
-          playerProtocol={playerProtocol}
-          onBack={() => setSelectedShowId(null)}
-        />
-      ) : activeTab === "movies" ? (
+      {activeTab === "movies" ? (
         <MoviesGrid
           movies={movies}
           isLoading={isLoading}
@@ -373,6 +368,8 @@ export function FileBrowser({
           shows={tvShows}
           isLoading={isLoading}
           searchQuery={deferredSearchQuery}
+          playerProtocol={playerProtocol}
+          selectedShowId={selectedShowId}
           onSelectShow={handleSelectShow}
         />
       )}
