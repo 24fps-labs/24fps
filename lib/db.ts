@@ -464,6 +464,39 @@ export async function getLibraryVersionSignature(userId: number): Promise<string
   ].join("|");
 }
 
+export async function getTvLibraryVersionSignature(): Promise<string> {
+  const db = getDb();
+  const result = await db.execute(sql`
+    SELECT
+      COALESCE((
+        SELECT string_agg(id || ':' || updated_at::text, '|' ORDER BY id)
+        FROM admin_torbox_accounts
+        WHERE is_active = true
+      ), 'no_accounts') AS accounts_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COALESCE(MAX(updated_at)::text, 'none') || ':' || COUNT(*) FILTER (WHERE is_hidden)::text
+        FROM media
+      ) AS media_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE is_hidden)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
+        FROM admin_torbox_files
+      ) AS files_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE is_hidden)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
+        FROM tv_episodes
+      ) AS episodes_sig
+  `);
+
+  const row = result.rows[0] as Record<string, string | null> | undefined;
+  if (!row) return "empty";
+  return [
+    row.accounts_sig,
+    row.media_sig,
+    row.files_sig,
+    row.episodes_sig,
+  ].join("|");
+}
+
 export async function getMoviesForUser(userId: number): Promise<MovieGroup[]> {
   const db = getDb();
   try {
@@ -803,6 +836,31 @@ export async function upsertWatchedPosition(
   }
 }
 
+export async function hideFromContinueWatching(userId: number, fileId: number) {
+  const db = getDb();
+  try {
+    await db
+      .insert(userWatchProgress)
+      .values({
+        userId,
+        fileId,
+        positionSeconds: 0,
+        completed: false,
+        hidden: true,
+        lastUpdated: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [userWatchProgress.userId, userWatchProgress.fileId],
+        set: {
+          hidden: true,
+          lastUpdated: new Date(),
+        },
+      });
+  } catch (e) {
+    dbLog.error({ err: e, userId, fileId }, "Failed to hide item from continue watching");
+  }
+}
+
 export async function getWatchedPosition(userId: number, fileId: number) {
   const db = getDb();
   try {
@@ -828,11 +886,15 @@ export async function getWatchedPosition(userId: number, fileId: number) {
 
 export interface NextEpisode {
   file_id: number;
+  media_id: number;
   season_number: number | null;
   episode_number: number | null;
   filename: string;
   episode_title: string | null;
   show_title: string | null;
+  torbox_account_id: number;
+  torbox_torrent_id: number;
+  torbox_file_id: number;
 }
 
 interface VisibleTvFileRow {
@@ -850,14 +912,23 @@ interface VisibleTvFileRow {
   episode_title: string | null;
   still_url: string | null;
   hidden: boolean | null;
+  torbox_account_id: number;
+  torbox_torrent_id: number;
+  torbox_file_id: number;
 }
 
 async function getVisibleTvFilesForUser(
   userId: number,
-  mediaId?: number
+  mediaIds?: number[]
 ): Promise<VisibleTvFileRow[]> {
+  if (mediaIds && mediaIds.length === 0) return [];
   const db = getDb();
-  const mediaFilter = mediaId != null ? sql`AND m.id = ${mediaId}` : sql``;
+  const mediaFilter = mediaIds
+    ? sql`AND m.id IN (${sql.join(
+        mediaIds.map((id) => sql`${id}`),
+        sql`, `
+      )})`
+    : sql``;
   const result = await db.execute(sql`
     SELECT
       f.id AS file_id,
@@ -873,7 +944,10 @@ async function getVisibleTvFilesForUser(
       m.year,
       e.episode_title,
       e.still_url,
-      w.hidden
+      w.hidden,
+      a.id AS torbox_account_id,
+      t.torbox_torrent_id AS torbox_torrent_id,
+      f.torbox_file_id AS torbox_file_id
     FROM admin_torbox_files f
     JOIN admin_torbox_torrents t ON f.torrent_id = t.id
     JOIN admin_torbox_accounts a ON t.torbox_account_id = a.id
@@ -948,7 +1022,7 @@ export async function findNextEpisodeForFile(
       return null;
     }
 
-    const showFiles = await getVisibleTvFilesForUser(userId, current.mediaId);
+    const showFiles = await getVisibleTvFilesForUser(userId, [current.mediaId]);
     const next = findNextFromTvFiles(
       showFiles,
       current.seasonNumber ?? 1,
@@ -959,11 +1033,15 @@ export async function findNextEpisodeForFile(
     const { file } = next;
     return {
       file_id: file.file_id,
+      media_id: file.media_id,
       season_number: file.season_number ?? null,
       episode_number: file.episode_number ?? null,
       filename: file.filename,
       episode_title: file.episode_title ?? null,
       show_title: file.show_title ?? null,
+      torbox_account_id: file.torbox_account_id,
+      torbox_torrent_id: file.torbox_torrent_id,
+      torbox_file_id: file.torbox_file_id,
     };
   } catch (e) {
     dbLog.error({ err: e, userId, fileId }, "Failed to resolve next episode");
@@ -997,7 +1075,7 @@ export async function getContinueWatching(
   try {
     const queryWatched = (completed: boolean, extraFilter: ReturnType<typeof sql>) =>
       db.execute(sql`
-        SELECT
+        SELECT DISTINCT ON (m.id)
           w.file_id,
           m.id AS media_id,
           w.position_seconds,
@@ -1031,17 +1109,21 @@ export async function getContinueWatching(
           AND (e.is_hidden IS NULL OR e.is_hidden = false)
           AND f.media_type != 'other'
           ${extraFilter}
-        ORDER BY w.last_updated DESC
+        ORDER BY m.id, w.last_updated DESC
       `);
 
-    const [inProgressRes, completedTvRes, tvFiles] = await Promise.all([
+    const [inProgressRes, completedTvRes] = await Promise.all([
       queryWatched(false, sql`AND w.position_seconds > 0`),
       queryWatched(true, sql`AND m.media_type = 'tv'`),
-      getVisibleTvFilesForUser(userId),
     ]);
 
     const inProgress = (inProgressRes.rows as unknown as WatchedMediaRow[]) || [];
     const completedTv = (completedTvRes.rows as unknown as WatchedMediaRow[]) || [];
+    const completedMediaIds = completedTv.map((row) => row.media_id);
+    const tvFiles =
+      completedMediaIds.length > 0
+        ? await getVisibleTvFilesForUser(userId, completedMediaIds)
+        : [];
 
     const filesByMedia = new Map<number, VisibleTvFileRow[]>();
     for (const f of tvFiles) {
@@ -1242,7 +1324,25 @@ export async function getTmdbCatalogAndRequestStatus(
     };
   }
 
-  const tmdbIds = [...new Set(items.map((i) => i.tmdbId))];
+  const uniqueKeys = new Set<string>();
+  const uniqueItems: Array<{ tmdbId: number; mediaType: "movie" | "tv" }> = [];
+  for (const item of items) {
+    const key = `${item.mediaType}:${item.tmdbId}`;
+    if (!uniqueKeys.has(key)) {
+      uniqueKeys.add(key);
+      uniqueItems.push(item);
+    }
+  }
+
+  const pairMatch = (
+    tmdbIdCol: typeof media.tmdbId | typeof mediaRequests.tmdbId,
+    mediaTypeCol: typeof media.mediaType | typeof mediaRequests.mediaType
+  ) =>
+    or(
+      ...uniqueItems.map((i) =>
+        and(eq(tmdbIdCol, i.tmdbId), eq(mediaTypeCol, i.mediaType))
+      )
+    );
 
   const [libraryRows, requestRows] = await Promise.all([
     db
@@ -1260,7 +1360,7 @@ export async function getTmdbCatalogAndRequestStatus(
       )
       .where(
         and(
-          inArray(media.tmdbId, tmdbIds),
+          pairMatch(media.tmdbId, media.mediaType),
           eq(media.isHidden, false),
           eq(adminTorboxFiles.isHidden, false),
           eq(adminTorboxAccounts.isActive, true)
@@ -1274,7 +1374,7 @@ export async function getTmdbCatalogAndRequestStatus(
         status: mediaRequests.status,
       })
       .from(mediaRequests)
-      .where(inArray(mediaRequests.tmdbId, tmdbIds)),
+      .where(pairMatch(mediaRequests.tmdbId, mediaRequests.mediaType)),
   ]);
 
   const inLibrary = new Map<string, number>();
@@ -1283,23 +1383,25 @@ export async function getTmdbCatalogAndRequestStatus(
   }
 
   const reqIds = requestRows.map((r) => r.id);
-  const voteRows =
+  const voteAggRows =
     reqIds.length > 0
       ? await db
-        .select({
-          requestId: mediaRequestVotes.requestId,
-          userId: mediaRequestVotes.userId,
-        })
-        .from(mediaRequestVotes)
-        .where(inArray(mediaRequestVotes.requestId, reqIds))
+          .select({
+            requestId: mediaRequestVotes.requestId,
+            count: sql<number>`COUNT(*)::int`,
+            userVoted: sql<boolean>`BOOL_OR(${mediaRequestVotes.userId} = ${userId})`,
+          })
+          .from(mediaRequestVotes)
+          .where(inArray(mediaRequestVotes.requestId, reqIds))
+          .groupBy(mediaRequestVotes.requestId)
       : [];
 
   const countsByReq = new Map<number, { count: number; userVoted: boolean }>();
-  for (const v of voteRows) {
-    const entry = countsByReq.get(v.requestId) ?? { count: 0, userVoted: false };
-    entry.count += 1;
-    if (v.userId === userId) entry.userVoted = true;
-    countsByReq.set(v.requestId, entry);
+  for (const v of voteAggRows) {
+    countsByReq.set(v.requestId, {
+      count: v.count,
+      userVoted: Boolean(v.userVoted),
+    });
   }
 
   const requests = new Map<

@@ -5,8 +5,7 @@ import {
   getAccessibleFileForUser,
   getWatchedPosition,
 } from "@/lib/db";
-import { mintPlayToken } from "@/lib/crypto";
-import { requireActivePlayToken } from "@/lib/api-auth";
+import { requireDaemonOrActiveUser } from "@/lib/api-auth";
 import { getValidAccessToken, requestCdnLink } from "@/lib/torbox";
 import { CdnQueueBusyError, enqueueCdnJob } from "@/lib/cdn-queue";
 import { createRouteLogger, elapsedMs } from "@/lib/logger";
@@ -14,7 +13,7 @@ import { createRouteLogger, elapsedMs } from "@/lib/logger";
 export const dynamic = "force-dynamic";
 
 const nextEpisodeSchema = z.object({
-  token: z.string().min(1),
+  file_id: z.number().int().positive(),
 });
 
 export async function POST(request: Request) {
@@ -22,40 +21,41 @@ export async function POST(request: Request) {
   const log = createRouteLogger("/api/next-episode", request);
 
   try {
+    const { user, authMethod, errorResponse } = await requireDaemonOrActiveUser(request);
+    if (errorResponse) return errorResponse;
+
     let body: unknown;
     try {
       body = await request.json();
     } catch {
-      log.warn({ status: 400, reason: "invalid_json" }, "Rejected next-episode request");
+      log.warn({ userId: user.id, authMethod, status: 400, reason: "invalid_json" }, "Rejected next-episode request");
       return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
     }
 
     const parsed = nextEpisodeSchema.safeParse(body);
     if (!parsed.success) {
-      log.warn({ status: 400, reason: "validation_failed" }, "Rejected next-episode payload");
+      log.warn({ userId: user.id, authMethod, status: 400, reason: "validation_failed" }, "Rejected next-episode payload");
       return NextResponse.json(
         { error: parsed.error.issues[0].message },
         { status: 400 }
       );
     }
 
-    const { payload, user, errorResponse } = await requireActivePlayToken(parsed.data.token);
-    if (errorResponse) return errorResponse;
+    const currentFileId = parsed.data.file_id;
+    const userLog = log.child({ userId: user.id, authMethod, currentFileId });
 
-    const userLog = log.child({ userId: user.id, currentFileId: payload.fileId });
-
-    const next = await findNextEpisodeForFile(payload.userId, payload.fileId);
-    if (!next) {
-      userLog.debug({ status: 200, durationMs: elapsedMs(startedAt) }, "No next episode found");
-      return NextResponse.json({ next: null });
+    const accessible = await getAccessibleFileForUser(currentFileId);
+    if (!accessible) {
+      userLog.warn({ status: 404, durationMs: elapsedMs(startedAt) }, "Next episode requested for unavailable file");
+      return NextResponse.json(
+        { error: "Media file not found or unavailable" },
+        { status: 404 }
+      );
     }
 
-    const accessibleNext = await getAccessibleFileForUser(next.file_id);
-    if (!accessibleNext) {
-      userLog.debug(
-        { nextFileId: next.file_id, status: 200, durationMs: elapsedMs(startedAt) },
-        "Next episode not accessible"
-      );
+    const next = await findNextEpisodeForFile(user.id, currentFileId);
+    if (!next) {
+      userLog.debug({ status: 200, durationMs: elapsedMs(startedAt) }, "No next episode found");
       return NextResponse.json({ next: null });
     }
 
@@ -63,16 +63,16 @@ export async function POST(request: Request) {
     try {
       cdnUrl = await enqueueCdnJob({
         userId: user.id,
-        queueKey: accessibleNext.torboxAccountId,
+        queueKey: next.torbox_account_id,
         signal: request.signal,
         run: async (jobSignal) => {
           const accessToken = await getValidAccessToken(
-            accessibleNext.torboxAccountId,
+            next.torbox_account_id,
             jobSignal
           );
           return requestCdnLink(
-            accessibleNext.torboxTorrentId,
-            accessibleNext.torboxFileId,
+            next.torbox_torrent_id,
+            next.torbox_file_id,
             accessToken,
             jobSignal
           );
@@ -81,13 +81,13 @@ export async function POST(request: Request) {
     } catch (e) {
       if (e instanceof CdnQueueBusyError) {
         userLog.warn(
-          { nextFileId: accessibleNext.fileId, status: 409, durationMs: elapsedMs(startedAt) },
+          { nextFileId: next.file_id, status: 409, durationMs: elapsedMs(startedAt) },
           "Next episode CDN queue busy"
         );
         return NextResponse.json({ error: e.message }, { status: 409 });
       }
       userLog.warn(
-        { err: e, nextFileId: accessibleNext.fileId, status: 400, durationMs: elapsedMs(startedAt) },
+        { err: e, nextFileId: next.file_id, status: 400, durationMs: elapsedMs(startedAt) },
         "Failed to mint next episode CDN link"
       );
       const message =
@@ -95,14 +95,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: message }, { status: 400 });
     }
 
-    const playToken = mintPlayToken({
-      userId: user.id,
-      sessionVersion: user.sessionVersion,
-      fileId: accessibleNext.fileId,
-    });
-
     let startTime = "00:00";
-    const watched = await getWatchedPosition(user.id, accessibleNext.fileId);
+    const watched = await getWatchedPosition(user.id, next.file_id);
     if (watched) {
       const position = Number(watched.position_seconds ?? 0);
       const duration =
@@ -121,7 +115,7 @@ export async function POST(request: Request) {
 
     const episode: Record<string, unknown> = {
       url: cdnUrl,
-      token: playToken,
+      file_id: next.file_id,
       startTime,
       season_number: next.season_number,
       episode_number: next.episode_number,
@@ -131,7 +125,7 @@ export async function POST(request: Request) {
 
     userLog.info(
       {
-        nextFileId: accessibleNext.fileId,
+        nextFileId: next.file_id,
         season: next.season_number,
         episode: next.episode_number,
         status: 200,

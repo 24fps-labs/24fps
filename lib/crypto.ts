@@ -1,8 +1,3 @@
-/**
- * AES-256-GCM encryption/decryption for TorBox credentials stored at rest,
- * plus HMAC-SHA256 play tokens scoped to user, sessionVersion, and internal fileId.
- */
-
 import {
   createCipheriv,
   createDecipheriv,
@@ -15,13 +10,19 @@ import {
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12;
 const TAG_LENGTH = 16;
+const USER_ID_PATTERN = /^[1-9]\d*$/;
+const HEX_SIG_PATTERN = /^[0-9a-f]{64}$/i;
 
-function deriveKey(): Buffer {
+function getSessionSecret(): string {
   const secret = process.env.SESSION_SECRET;
   if (!secret) {
     throw new Error("SESSION_SECRET environment variable is not set");
   }
-  return createHash("sha256").update(secret).digest();
+  return secret;
+}
+
+function deriveKey(): Buffer {
+  return createHash("sha256").update(getSessionSecret()).digest();
 }
 
 export function encrypt(plaintext: string): string {
@@ -53,62 +54,55 @@ export function decrypt(ciphertext: string): string {
   return Buffer.concat([decipher.update(ct), decipher.final()]).toString("utf8");
 }
 
-// HMAC play tokens (daemon → server auth)
-// Format: "<base64url(payload)>.<hex(hmac-sha256)>" where payload is
-// { userId, sessionVersion, fileId, exp }.
+// Per-user HMAC daemon keys (Aemond → server Bearer auth)
+// Format: "<userId>:<hex(hmac-sha256)>" derived from userId and sessionVersion.
 
-export function mintPlayToken(payload: {
-  userId: number;
-  sessionVersion: number;
-  fileId: number;
-}): string {
-  const secret = process.env.SESSION_SECRET;
-  if (!secret) {
-    throw new Error("SESSION_SECRET environment variable is not set");
-  }
-  const exp = Math.floor(Date.now() / 1000) + 12 * 60 * 60; // 12h
-  const data = Buffer.from(JSON.stringify({ ...payload, exp })).toString("base64url");
-  const sig = createHmac("sha256", secret).update(data).digest("hex");
-  return `${data}.${sig}`;
+export function deriveDaemonKey(userId: number, sessionVersion: number): string {
+  return createHmac("sha256", getSessionSecret())
+    .update(`daemon:${userId}:${sessionVersion}`)
+    .digest("hex");
 }
 
-export function verifyPlayToken(token: string): {
-  userId: number;
-  sessionVersion: number;
-  fileId: number;
-} | null {
-  const secret = process.env.SESSION_SECRET;
-  if (!secret) return null;
+export function formatDaemonKey(userId: number, sessionVersion: number): string {
+  return `${userId}:${deriveDaemonKey(userId, sessionVersion)}`;
+}
 
-  const dot = token.indexOf(".");
-  if (dot === -1) return null;
-  const data = token.slice(0, dot);
-  const sig = token.slice(dot + 1);
+/** Non-reversible fingerprint so Aemond can verify a key match without receiving the key. */
+export function deriveDaemonKeyFingerprint(daemonKey: string): string {
+  return createHash("sha256").update(`daemon-fp:${daemonKey}`).digest("hex").slice(0, 32);
+}
 
-  const expected = createHmac("sha256", secret).update(data).digest("hex");
-  const sigBuf = Buffer.from(sig);
-  const expectedBuf = Buffer.from(expected);
-  if (sigBuf.length !== expectedBuf.length || !timingSafeEqual(sigBuf, expectedBuf)) {
+export function parseDaemonKey(
+  token: string
+): { userId: number; signatureHex: string } | null {
+  const sep = token.indexOf(":");
+  if (sep === -1 || token.indexOf(":", sep + 1) !== -1) return null;
+
+  const userIdStr = token.slice(0, sep);
+  const signatureHex = token.slice(sep + 1);
+  if (!USER_ID_PATTERN.test(userIdStr) || !HEX_SIG_PATTERN.test(signatureHex)) {
     return null;
   }
 
-  try {
-    const parsed = JSON.parse(Buffer.from(data, "base64url").toString("utf8"));
-    if (
-      typeof parsed.exp !== "number" ||
-      parsed.exp <= Math.floor(Date.now() / 1000) ||
-      typeof parsed.userId !== "number" ||
-      typeof parsed.sessionVersion !== "number" ||
-      typeof parsed.fileId !== "number"
-    ) {
-      return null;
-    }
-    return {
-      userId: parsed.userId,
-      sessionVersion: parsed.sessionVersion,
-      fileId: parsed.fileId,
-    };
-  } catch {
-    return null;
-  }
+  const userId = Number(userIdStr);
+  if (!Number.isSafeInteger(userId) || userId < 1) return null;
+
+  return { userId, signatureHex };
+}
+
+export function verifyDaemonKey(
+  token: string,
+  expectedUserId: number,
+  expectedSessionVersion: number
+): boolean {
+  const parsed = parseDaemonKey(token);
+  if (!parsed || parsed.userId !== expectedUserId) return false;
+  if (!process.env.SESSION_SECRET) return false;
+
+  const expected = deriveDaemonKey(expectedUserId, expectedSessionVersion);
+  const expectedBuf = Buffer.from(expected, "hex");
+  const providedBuf = Buffer.from(parsed.signatureHex, "hex");
+  if (expectedBuf.length !== providedBuf.length) return false;
+
+  return timingSafeEqual(expectedBuf, providedBuf);
 }

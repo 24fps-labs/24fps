@@ -192,15 +192,12 @@ export function getTitleVariants(title: string): string[] {
   if (!title) return [];
   variants.add(title);
 
-  // Strip ": The Movie", " - The Movie", " The Movie", " (The Movie)", etc.
   const noMovie = title.replace(/[:\s–—-]+(?:the\s+)?movie\b/gi, "").trim();
   if (noMovie && noMovie !== title) variants.add(noMovie);
 
-  // Strip parenthesized tags like (US), (UK), (TV), (2020)
   const noParens = title.replace(/\s*\([^)]*\)\s*/g, " ").trim();
   if (noParens && noParens !== title) variants.add(noParens);
 
-  // Strip subtitle after colon, semicolon, or spaced dash
   const parts = title.split(/\s*[:;]\s*|\s+[-–—]\s+/).map((p) => p.trim()).filter(Boolean);
   if (parts.length > 1) {
     variants.add(parts[0]);
@@ -304,14 +301,12 @@ export function matchTitleQuality(
     candTitles.push(cand.originalTitle);
   }
 
-  // 1. Full exact match on title or originalTitle
   for (const ct of candTitles) {
     if (normalizeTitle(ct) === parsedNorm) {
       return { quality: "FULL_EXACT", sim: 1.0 };
     }
   }
 
-  // 2. Alternative titles exact match (e.g. Romaji/aliases: "Bakemono no Ko" -> "The Boy and the Beast")
   if (cand.alternativeTitles && cand.alternativeTitles.length > 0) {
     for (const alt of cand.alternativeTitles) {
       const altNorm = normalizeTitle(alt);
@@ -326,7 +321,6 @@ export function matchTitleQuality(
     }
   }
 
-  // 3. Movie format suffix stripped match (e.g. "A Silent Voice: The Movie" -> "A Silent Voice")
   for (const ct of candTitles) {
     const noMovie = ct.replace(/[:\s–—-]+(?:the\s+)?movie\b/gi, "").trim();
     if (noMovie && noMovie !== ct && normalizeTitle(noMovie) === parsedNorm) {
@@ -334,7 +328,6 @@ export function matchTitleQuality(
     }
   }
 
-  // 4. Base title / subtitle variant match (e.g. "Kubikiri Cycle - Aoiro Savant..." -> "Kubikiri Cycle")
   for (const ct of candTitles) {
     const variants = getTitleVariants(ct).map(normalizeTitle);
     for (const v of variants) {
@@ -344,7 +337,6 @@ export function matchTitleQuality(
     }
   }
 
-  // 5. Fuzzy fallback using titleSimilarity across titles and variants
   let maxSim = 0;
   for (const ct of candTitles) {
     const sim = titleSimilarity(parsedTitle, ct);
@@ -359,7 +351,6 @@ export function matchTitleQuality(
 }
 
 const FUZZY_TITLE_FLOOR = 0.6;
-const ACCEPT_THRESHOLD = 0.8;
 
 /** Filename region tokens → TMDB origin_country codes ("uk" is "GB" on TMDB). */
 const REGION_CODES: Record<string, string[]> = {
@@ -379,39 +370,6 @@ interface ScoreOptions {
   mediaType: "movie" | "tv";
 }
 
-function scoreCandidate(
-  cand: TmdbMatch,
-  opts: ScoreOptions
-): { score: number; quality: TitleMatchQuality; sim: number } {
-  const { quality, sim } = matchTitleQuality(opts.title, cand);
-  if (sim < FUZZY_TITLE_FLOOR) return { score: 0, quality, sim };
-
-  const regionBonus = regionMatches(opts.region, cand) ? 0.1 : 0;
-
-  // When year was NOT provided in query:
-  // Title similarity is the primary measure; do not penalize TV shows / media with unknown year!
-  if (!opts.year) {
-    const score = Math.min(1.0, sim + regionBonus);
-    return { score, quality, sim };
-  }
-
-  // When year WAS provided in query:
-  let yearScore = 0.5; // neutral when candidate year is unknown
-  if (cand.year) {
-    const diff = Math.abs(Number(cand.year) - Number(opts.year));
-    if (diff === 0) {
-      yearScore = 1.0;
-    } else if (diff === 1) {
-      yearScore = 0.5;
-    } else {
-      yearScore = 0.0;
-    }
-  }
-
-  const score = sim * 0.7 + yearScore * 0.3 + regionBonus;
-  return { score, quality, sim };
-}
-
 export function pickBestCandidate(
   candidates: TmdbMatch[],
   opts: ScoreOptions
@@ -422,8 +380,6 @@ export function pickBestCandidate(
   if (!parsedNorm) return null;
   const parsedVariants = getTitleVariants(opts.title).map(normalizeTitle);
 
-  // Pass 1: Exact Name Match
-  // Check candidate title, originalTitle, alternativeTitles, and stripped variants
   const exactMatches: TmdbMatch[] = [];
 
   for (const cand of candidates) {
@@ -484,8 +440,6 @@ export function pickBestCandidate(
     return exactMatches[0];
   }
 
-  // Pass 2: "Contains / Substring" Match
-  // Filter candidates whose title contains the searched name or vice-versa
   const containsMatches = candidates.filter((cand) => {
     const candNorm = normalizeTitle(cand.title);
     const origNorm = cand.originalTitle ? normalizeTitle(cand.originalTitle) : "";
@@ -497,7 +451,6 @@ export function pickBestCandidate(
   });
 
   if (containsMatches.length > 0) {
-    // If we have the year, keep the candidate matching that year
     if (opts.year) {
       const yearMatches = containsMatches.filter((c) => c.year === opts.year);
       if (yearMatches.length === 1) return yearMatches[0];
@@ -724,23 +677,6 @@ export function searchTmdbTv(
   signal?: AbortSignal
 ): Promise<TmdbSearchOutcome> {
   return searchTmdb("search/tv", title, year, "first_air_date_year", region, { title, year, region, mediaType: "tv" }, signal);
-}
-
-// Re-exported season fetch for reuse by scripts
-export async function fetchSeasonEpisodes(
-  showTmdbId: number,
-  seasonNumber: number,
-  signal?: AbortSignal
-): Promise<Array<{ episodeNumber: number; episodeTitle: string; overview: string | null; stillUrl: string | null }>> {
-  if (seasonNumber <= 0) return [];
-  const data = await tmdbGet(`tv/${showTmdbId}/season/${seasonNumber}`, {}, signal);
-  if (!data || !Array.isArray(data.episodes)) return [];
-  return data.episodes.map((ep: any) => ({
-    episodeNumber: ep.episode_number,
-    episodeTitle: ep.name || `Episode ${ep.episode_number}`,
-    overview: ep.overview || null,
-    stillUrl: ep.still_path ? `https://image.tmdb.org/t/p/w500${ep.still_path}` : null,
-  }));
 }
 
 /**

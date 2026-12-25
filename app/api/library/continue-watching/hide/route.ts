@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireActiveUser } from "@/lib/api-auth";
-import { getAccessibleFileForUser, upsertWatchedPosition } from "@/lib/db";
+import { getAccessibleFileForUser, hideFromContinueWatching } from "@/lib/db";
 import { createRouteLogger } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
       );
     }
 
-    await upsertWatchedPosition(user.id, file.fileId, 0, null, false, true);
+    await hideFromContinueWatching(user.id, file.fileId);
     log.info({ userId: user.id, fileId: file.fileId, status: 200 }, "Hid item from continue watching");
 
     return NextResponse.json({ ok: true });

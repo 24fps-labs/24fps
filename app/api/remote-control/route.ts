@@ -12,19 +12,36 @@ export async function GET(request?: Request) {
     if (errorResponse) return errorResponse;
 
     const userId = user.id;
-    let cleanup: () => void;
+    let cleanup: (() => void) | undefined;
+    let closed = false;
+
+    const teardown = () => {
+      if (closed) return;
+      closed = true;
+      request?.signal?.removeEventListener("abort", teardown);
+      cleanup?.();
+      log.debug({ userId }, "Remote control SSE disconnected");
+    };
 
     const stream = new ReadableStream({
       start(controller) {
         const encoder = new TextEncoder();
         log.debug({ userId }, "Remote control SSE connected");
+        request?.signal?.addEventListener("abort", teardown, { once: true });
         cleanup = registerClient(userId, (data) => {
-          controller.enqueue(encoder.encode(`data:${JSON.stringify(data)}\n\n`));
+          if (closed) {
+            throw new Error("Stream closed");
+          }
+          try {
+            controller.enqueue(encoder.encode(`data:${JSON.stringify(data)}\n\n`));
+          } catch (err) {
+            teardown();
+            throw err;
+          }
         });
       },
       cancel() {
-        cleanup?.();
-        log.debug({ userId }, "Remote control SSE disconnected");
+        teardown();
       },
     });
 

@@ -3,8 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, HardDrive, Layers, Tv, X } from "lucide-react";
-import { AnimatePresence, MotionConfig, motion } from "motion/react";
-import { toast } from "sonner";
+import { AnimatePresence, MotionConfig } from "motion/react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -12,6 +11,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
+import { PluckableBottomSheet } from "@/components/pluckable-bottom-sheet";
 import { WatchedProgressBar } from "@/components/watched-progress-bar";
 import { ReportIssueDialog } from "@/components/report-issue-dialog";
 import {
@@ -23,15 +23,18 @@ import {
   type MediaActionType,
   type MediaDrawerVersion,
 } from "@/components/media-detail-drawer";
-import { LOCAL_DAEMON_PLAYERS } from "@/lib/constants";
-import { launchPlayback } from "@/lib/client-play";
-import { requestQueuedCdnLink } from "@/lib/cdn-client";
+import {
+  copyMediaLink,
+  downloadMediaFile,
+  launchPlayback,
+  launchSyncplay,
+} from "@/lib/client-play";
 import {
   isTypingTarget,
   moveFocusSpatially,
   type ArrowDirection,
 } from "@/lib/spatial-nav";
-import { cn, cleanErrorMessage, safeParseJson } from "@/lib/utils";
+import { cn, safeParseJson } from "@/lib/utils";
 import type {
   TvEpisodeGroup,
   TvSeasonGroup,
@@ -102,14 +105,22 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
     fileId: number | null;
     label: string;
   } | null>(null);
+  const [busyState, setBusyState] = useState<{
+    showId: number;
+    epKey: string;
+    action: MediaActionType;
+  } | null>(null);
+  const busyEpKeysRef = useRef<Set<string>>(new Set());
+  const actionSeqRef = useRef(0);
 
   const showId = show?.media_id ?? null;
 
   useEffect(() => {
     if (!showId) return;
     let cancelled = false;
+    const controller = new AbortController();
 
-    fetch(`/api/library/tv/${showId}`)
+    fetch(`/api/library/tv/${showId}`, { signal: controller.signal })
       .then((res) =>
         safeParseJson<TvShowDetailResponse>(res, "Failed to load show detail")
       )
@@ -146,7 +157,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
         }
       })
       .catch((e: unknown) => {
-        if (cancelled) return;
+        if (cancelled || (e instanceof DOMException && e.name === "AbortError")) return;
         setDetailState({
           showId,
           data: null,
@@ -156,6 +167,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
 
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, [showId]);
 
@@ -314,135 +326,74 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
     };
   }, [show, showId, seasons, activeSeason, pendingAction, onClose, handleSelectSeason]);
 
-  const handleCopyLink = useCallback(async (v: MediaDrawerVersion) => {
-    const { url: cdnUrl, error } = await requestQueuedCdnLink(v.file_id);
-    if (!cdnUrl) {
-      toast.error("Failed to copy link", {
-        description: error || "Unable to generate CDN link",
-      });
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(cdnUrl);
-      toast.success("Stream link copied");
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "Clipboard write failed";
-      toast.error("Failed to copy link", { description: cleanErrorMessage(msg) });
-    }
-  }, []);
+  const executeEpisodeAction = useCallback(
+    async (action: MediaActionType, version: MediaDrawerVersion) => {
+      if (!show || !selectedEpisode || !selectedEpKey) return;
 
-  const handleStream = useCallback(
-    async (v: MediaDrawerVersion) => {
-      await launchPlayback({ fileId: v.file_id, playerProtocol });
-    },
-    [playerProtocol]
-  );
-
-  const handleDownload = useCallback(async (v: MediaDrawerVersion) => {
-    const { url: cdnUrl, error } = await requestQueuedCdnLink(v.file_id);
-    if (!cdnUrl) {
-      toast.error("Download failed", {
-        description: error || "Unable to generate CDN link",
-      });
-      return;
-    }
-    window.open(cdnUrl, "_blank");
-    toast.success("Download started");
-  }, []);
-
-  const handleSyncplay = useCallback(
-    async (v: MediaDrawerVersion) => {
-      if (!LOCAL_DAEMON_PLAYERS.includes(playerProtocol)) return;
-      const { url: cdnUrl, error } = await requestQueuedCdnLink(v.file_id);
-      if (!cdnUrl) {
-        toast.error("Syncplay launch failed", {
-          description: error || "Unable to generate CDN link",
+      if (action === "report") {
+        const epCode = formatEpCode(selectedEpisode);
+        onClose();
+        setReportTarget({
+          mediaId: show.media_id,
+          fileId: version.file_id,
+          label: `${show.show_title} · ${epCode} (${version.filename})`,
         });
         return;
       }
 
+      const busyKey = `${show.media_id}:${selectedEpKey}`;
+      if (busyEpKeysRef.current.has(busyKey)) return;
+
+      busyEpKeysRef.current.add(busyKey);
+      const seq = ++actionSeqRef.current;
+      setBusyState({ showId: show.media_id, epKey: selectedEpKey, action });
+
       try {
-        const daemonRes = await fetch("http://localhost:9070/syncplay", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ player: playerProtocol, url: cdnUrl }),
-        });
-
-        const { ok, data: resData, error: daemonErr } = await safeParseJson(
-          daemonRes,
-          "Daemon returned error"
-        );
-
-        if (ok && resData) {
-          toast.success(`Syncplay launched via ${playerProtocol.toUpperCase()}`, {
-            description: `Joined room: ${resData.room || "unknown"}`,
-          });
-          return;
+        switch (action) {
+          case "stream":
+            await launchPlayback({ fileId: version.file_id, playerProtocol });
+            break;
+          case "copy":
+            await copyMediaLink(version.file_id, "Stream link copied");
+            break;
+          case "download":
+            await downloadMediaFile(version.file_id);
+            break;
+          case "syncplay":
+            await launchSyncplay(version.file_id, playerProtocol);
+            break;
         }
-        throw new Error(daemonErr || "Daemon returned error");
-      } catch (e: unknown) {
-        const msg = e instanceof Error ? e.message : "";
-        const isConn = !msg || /fetch|network|refused/i.test(msg);
-        toast.error("Syncplay launch failed", {
-          description: isConn
-            ? "Ensure Aemond is running and syncplay.conf is configured."
-            : cleanErrorMessage(msg),
-        });
+      } finally {
+        busyEpKeysRef.current.delete(busyKey);
+        if (actionSeqRef.current === seq) {
+          setBusyState(null);
+        }
       }
     },
-    [playerProtocol]
+    [show, selectedEpisode, selectedEpKey, playerProtocol, onClose]
   );
 
   const openActionPicker = useCallback(
     (action: MediaActionType) => {
       if (!showId || !selectedEpKey || !selectedEpisode) return;
       if (selectedEpisode.versions.length === 0) return;
+      if (selectedEpisode.versions.length === 1) {
+        void executeEpisodeAction(action, selectedEpisode.versions[0]);
+        return;
+      }
       setActionState({ showId, epKey: selectedEpKey, action });
     },
-    [showId, selectedEpKey, selectedEpisode]
+    [showId, selectedEpKey, selectedEpisode, executeEpisodeAction]
   );
 
   const handleSelectVersion = useCallback(
     (version: MediaDrawerVersion) => {
-      if (!pendingAction || !show || !selectedEpisode) return;
+      if (!pendingAction) return;
       const action = pendingAction;
       setActionState(null);
-
-      switch (action) {
-        case "stream":
-          void handleStream(version);
-          break;
-        case "copy":
-          void handleCopyLink(version);
-          break;
-        case "download":
-          void handleDownload(version);
-          break;
-        case "syncplay":
-          void handleSyncplay(version);
-          break;
-        case "report": {
-          const epCode = formatEpCode(selectedEpisode);
-          onClose();
-          setReportTarget({
-            mediaId: show.media_id,
-            fileId: version.file_id,
-            label: `${show.show_title} · ${epCode} (${version.filename})`,
-          });
-          break;
-        }
-      }
+      void executeEpisodeAction(action, version);
     },
-    [
-      pendingAction,
-      show,
-      selectedEpisode,
-      handleStream,
-      handleCopyLink,
-      handleDownload,
-      handleSyncplay,
-      onClose,
-    ]
+    [pendingAction, executeEpisodeAction]
   );
 
   if (!isClient) return null;
@@ -471,33 +422,17 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                 aria-modal="true"
                 aria-label={show.show_title}
               >
-                <motion.div
-                  key="tv-show-sheet-scrim"
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.24, ease: "easeOut" }}
-                  onClick={() => {
+                <PluckableBottomSheet
+                  panelRef={panelRef}
+                  scrimKey="tv-show-sheet-scrim"
+                  panelKey={`tv-show-sheet-panel-${show.media_id}`}
+                  maxWidthClassName="max-w-4xl"
+                  maxHeightClassName="max-h-[92vh] sm:max-h-[88vh]"
+                  onScrimClick={() => {
                     if (pendingAction) setActionState(null);
                     else onClose();
                   }}
-                  className="fixed inset-0 bg-black/55 backdrop-blur-md"
-                />
-
-                <motion.aside
-                  ref={panelRef}
-                  tabIndex={-1}
-                  key={`tv-show-sheet-panel-${show.media_id}`}
-                  initial={{ y: "100%" }}
-                  animate={{ y: 0 }}
-                  exit={{ y: "100%" }}
-                  transition={{
-                    type: "spring",
-                    stiffness: 360,
-                    damping: 36,
-                    mass: 0.9,
-                  }}
-                  className="relative z-10 flex w-full max-w-4xl max-h-[92vh] sm:max-h-[88vh] flex-col overflow-hidden rounded-t-3xl bg-[var(--background)] shadow-[0_-24px_64px_-12px_rgba(0,0,0,0.85)] border-t sm:border-x border-white/10 focus:outline-none"
+                  onPluckClose={onClose}
                 >
                   <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
                     {effectiveBackdrop ? (
@@ -519,10 +454,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                     <div className="absolute inset-0 bg-black/70" />
                   </div>
 
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none relative z-20 mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-white/30"
-                  />
+                  <div aria-hidden="true" className="h-3.5 shrink-0" />
 
                   <button
                     type="button"
@@ -558,7 +490,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                         <div className="flex h-6 flex-nowrap items-center gap-1.5 text-xs font-medium text-white/85 min-w-0">
                           {selectedEpisode && epCode ? (
                             <>
-                              <span className="rounded-md bg-primary/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-primary border border-primary/25 shrink-0">
+                              <span className="rounded-md bg-primary/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-white border border-primary/25 shrink-0">
                                 {epCode}
                               </span>
                               <span className="truncate drop-shadow-sm">
@@ -611,16 +543,11 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                                       "1 version"
                                     : `${selectedEpisode.versions.length} versions`}
                                 </span>
-                                {selectedEpisode.completed ? (
-                                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-400/20">
-                                    <Check size={10} />
-                                    Watched
-                                  </span>
-                                ) : selectedEpisode.percent > 0 ? (
-                                  <span className="inline-flex items-center rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary border border-primary/25 tabular-nums">
+                                {!selectedEpisode.completed && selectedEpisode.percent > 0 && (
+                                  <span className="inline-flex items-center rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-white border border-primary/25 tabular-nums">
                                     {Math.round(selectedEpisode.percent)}%
                                   </span>
-                                ) : null}
+                                )}
                               </>
                             )
                           )}
@@ -629,15 +556,33 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                         <ActionIconRow
                           playerProtocol={playerProtocol}
                           disabled={!selectedEpisode || selectedEpisode.versions.length === 0}
+                          busyAction={
+                            showId &&
+                            selectedEpKey &&
+                            busyState?.showId === showId &&
+                            busyState.epKey === selectedEpKey
+                              ? busyState.action
+                              : null
+                          }
                           onAction={openActionPicker}
                           className="pt-1"
                         />
                       </div>
                     </div>
 
-                    <p className="h-[4.5rem] shrink-0 overflow-y-auto text-sm leading-relaxed text-white/88 drop-shadow-sm">
-                      {overview}
-                    </p>
+                    <div className="h-[4.5rem] shrink-0 overflow-y-auto">
+                      {isLoading && !show?.overview?.trim() ? (
+                        <div className="space-y-2 pt-0.5" aria-hidden="true">
+                          <Skeleton className="h-3.5 w-full rounded-md bg-white/15" />
+                          <Skeleton className="h-3.5 w-11/12 rounded-md bg-white/15" />
+                          <Skeleton className="h-3.5 w-3/5 rounded-md bg-white/10" />
+                        </div>
+                      ) : (
+                        <p className="text-sm leading-relaxed text-white/88 drop-shadow-sm">
+                          {overview}
+                        </p>
+                      )}
+                    </div>
 
                     <div className="space-y-3">
                       <div className="flex items-center justify-between gap-3">
@@ -645,13 +590,15 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                           Episodes
                         </h3>
 
-                        {seasons.length > 0 && activeSeason && (
+                        {isLoading ? (
+                          <Skeleton className="h-[30px] w-24 rounded-xl bg-white/12" />
+                        ) : seasons.length > 0 && activeSeason ? (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <button
                                 type="button"
                                 data-season-trigger="true"
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/45 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/45 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                               >
                                 Season {activeSeason.seasonNumber}
                                 <ChevronDown size={14} className="text-white/75" />
@@ -673,23 +620,29 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                                   >
                                     <span>Season {s.seasonNumber}</span>
                                     {isActive && (
-                                      <Check size={13} className="text-primary" />
+                                      <Check size={13} className="text-foreground" />
                                     )}
                                   </DropdownMenuItem>
                                 );
                               })}
                             </DropdownMenuContent>
                           </DropdownMenu>
-                        )}
+                        ) : null}
                       </div>
 
                       {isLoading ? (
                         <div className="-mx-2 flex gap-3.5 overflow-x-auto px-2 pt-2 pb-3">
                           {Array.from({ length: 4 }).map((_, i) => (
-                            <Skeleton
+                            <div
                               key={i}
-                              className="h-28 w-44 sm:w-52 shrink-0 rounded-xl bg-white/10"
-                            />
+                              className="w-44 sm:w-52 shrink-0 flex flex-col gap-1.5"
+                            >
+                              <div className="relative aspect-video w-full overflow-hidden rounded-xl ring-1 ring-white/10">
+                                <Skeleton className="h-full w-full rounded-none bg-white/12" />
+                                <Skeleton className="absolute top-1.5 left-1.5 h-4 w-8 rounded-md bg-black/50" />
+                              </div>
+                              <Skeleton className="h-3.5 w-3/4 rounded-md bg-white/12" />
+                            </div>
                           ))}
                         </div>
                       ) : currentDetail?.error ? (
@@ -724,7 +677,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                                   className={cn(
                                     "relative aspect-video w-full overflow-hidden rounded-xl bg-black/50 transition-all",
                                     isSelected
-                                      ? "ring-2 ring-primary shadow-[0_8px_20px_-6px_rgba(0,0,0,0.75)] group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
+                                      ? "ring-2 ring-ring shadow-[0_8px_20px_-6px_rgba(0,0,0,0.75)] group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
                                       : "ring-1 ring-white/10 opacity-80 group-hover:opacity-100 group-hover:ring-white/25 group-focus-visible:opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-white/90 group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
                                   )}
                                 >
@@ -756,7 +709,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                                   className={cn(
                                     "line-clamp-1 text-xs font-semibold transition-colors",
                                     isSelected
-                                      ? "text-primary"
+                                      ? "text-white"
                                       : "text-white/85 group-hover:text-white"
                                   )}
                                 >
@@ -771,16 +724,17 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                       )}
                     </div>
                   </div>
-                </motion.aside>
 
-                <VersionPickerModal
-                  action={pendingAction}
-                  title={selectedEpisode?.episode_title ?? show.show_title}
-                  subtitle={epCode}
-                  versions={selectedEpisode?.versions ?? []}
-                  onClose={() => setActionState(null)}
-                  onSelect={handleSelectVersion}
-                />
+                  <VersionPickerModal
+                    action={pendingAction}
+                    title={selectedEpisode?.episode_title ?? show.show_title}
+                    subtitle={epCode}
+                    versions={selectedEpisode?.versions ?? []}
+                    onClose={() => setActionState(null)}
+                    onCloseCard={onClose}
+                    onSelect={handleSelectVersion}
+                  />
+                </PluckableBottomSheet>
               </div>
             )}
           </AnimatePresence>

@@ -56,8 +56,8 @@ describe("pickBestCandidate", () => {
   test("Enemy 2013 → the real Enemy, never Enemy Empire or Class Enemy", () => {
     const best = pickBestCandidate(enemyPool, { title: "Enemy", year: "2013", mediaType: "movie" });
     expect(best).not.toBeNull();
-    expect(best!.id).not.toBe(344656); // Enemy Empire
-    expect(best!.id).not.toBe(223895); // Class Enemy
+    expect(best!.id).not.toBe(344656);
+    expect(best!.id).not.toBe(223895);
     expect(normalizeTitle(best!.title)).toBe("enemy");
   });
 

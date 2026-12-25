@@ -5,7 +5,12 @@ import {
   usernameSchema,
   passwordSchema,
 } from "../lib/auth-utils";
-import { mintPlayToken, verifyPlayToken } from "../lib/crypto";
+import {
+  deriveDaemonKeyFingerprint,
+  formatDaemonKey,
+  parseDaemonKey,
+  verifyDaemonKey,
+} from "../lib/crypto";
 import { validateETag } from "../lib/library-etag";
 
 const originalSecret = process.env.SESSION_SECRET;
@@ -19,7 +24,7 @@ afterEach(() => {
   else delete process.env.SESSION_SECRET;
 });
 
-describe("Auth redirects, play tokens & library ETag security", () => {
+describe("Auth redirects, daemon keys & library ETag security", () => {
   test("sanitizeRedirectPath allows valid relative paths and blocks open redirects", () => {
     expect(sanitizeRedirectPath(null)).toBe("/");
     expect(sanitizeRedirectPath("")).toBe("/");
@@ -34,19 +39,31 @@ describe("Auth redirects, play tokens & library ETag security", () => {
     expect(sanitizeRedirectPath("/api/auth/login")).toBe("/");
   });
 
-  test("play tokens mint and verify userId, sessionVersion, and fileId without TorBox fields", () => {
-    const token = mintPlayToken({
-      userId: 42,
-      sessionVersion: 3,
-      fileId: 99,
-    });
-    const payload = verifyPlayToken(token);
-    expect(payload).toEqual({
-      userId: 42,
-      sessionVersion: 3,
-      fileId: 99,
-    });
-    expect(verifyPlayToken(token + "tamper")).toBeNull();
+  test("daemon keys derive, parse, verify, and rotate with userId and sessionVersion", () => {
+    const key = formatDaemonKey(42, 3);
+    const parsed = parseDaemonKey(key);
+    expect(parsed?.userId).toBe(42);
+    expect(parsed?.signatureHex).toMatch(/^[0-9a-f]{64}$/);
+
+    expect(verifyDaemonKey(key, 42, 3)).toBe(true);
+    expect(verifyDaemonKey(key, 42, 4)).toBe(false);
+    expect(verifyDaemonKey(key, 43, 3)).toBe(false);
+    expect(verifyDaemonKey(`${key}0`, 42, 3)).toBe(false);
+    expect(verifyDaemonKey(key.slice(0, -1) + (key.endsWith("0") ? "1" : "0"), 42, 3)).toBe(false);
+
+    expect(parseDaemonKey("")).toBeNull();
+    expect(parseDaemonKey("0:" + "a".repeat(64))).toBeNull();
+    expect(parseDaemonKey("1:deadbeef")).toBeNull();
+    expect(parseDaemonKey("1:" + "g".repeat(64))).toBeNull();
+    expect(parseDaemonKey("1:" + "a".repeat(64) + ":extra")).toBeNull();
+    expect(parseDaemonKey("oauth:1:9999999999:" + "a".repeat(64))).toBeNull();
+    expect(parseDaemonKey("1.5:" + "a".repeat(64))).toBeNull();
+
+    const fp = deriveDaemonKeyFingerprint(key);
+    expect(fp).toMatch(/^[0-9a-f]{32}$/);
+    expect(fp).not.toContain(key);
+    expect(deriveDaemonKeyFingerprint(formatDaemonKey(42, 4))).not.toBe(fp);
+    expect(deriveDaemonKeyFingerprint(formatDaemonKey(43, 3))).not.toBe(fp);
   });
 
   test("validateETag returns 304 for matching single or multi-value If-None-Match", () => {

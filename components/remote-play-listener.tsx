@@ -1,33 +1,30 @@
 "use client";
 
 import { useEffect } from "react";
-import { toast } from "sonner";
+import { usePathname } from "next/navigation";
+import { playViaDaemon, toastDaemonPlayResult } from "@/lib/daemon";
 
 export function RemotePlayListener() {
+    const pathname = usePathname();
+
     useEffect(() => {
+        if (pathname === "/login") return;
+
         const es = new EventSource("/api/remote-control");
 
         es.onmessage = async (event) => {
             try {
                 const payload = JSON.parse(event.data);
-                toast.info(`Request received for playback in ${payload.player.toUpperCase()}`);
-
-                const res = await fetch("http://localhost:9070/play", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify(payload),
-                });
-
-                if (res.ok) {
-                    toast.success("Player launched successfully!");
-                }
+                const player = typeof payload?.player === "string" ? payload.player : "vlc";
+                const result = await playViaDaemon({ ...payload, player });
+                toastDaemonPlayResult(player, result);
             } catch (err) {
                 console.error("Remote play error:", err);
             }
         };
 
         return () => es.close();
-    }, []);
+    }, [pathname]);
 
     return null;
 }

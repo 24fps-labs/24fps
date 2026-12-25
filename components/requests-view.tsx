@@ -31,7 +31,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Skeleton } from "@/components/ui/skeleton";
+import { RequestCardSkeleton } from "@/components/skeletons";
+import { clearPersistedUserData } from "@/lib/store";
 import type { MediaCatalogType, RequestStatus } from "@/lib/db/schema";
 import { cleanErrorMessage, cn, safeParseJson } from "@/lib/utils";
 
@@ -159,6 +160,7 @@ export function RequestsView() {
     try {
       const res = await fetch("/api/requests", { cache: "no-store" });
       if (res.status === 401 || res.status === 403) {
+        await clearPersistedUserData();
         window.location.href = "/login";
         return;
       }
@@ -215,6 +217,7 @@ export function RequestsView() {
         });
 
         if (res.status === 401 || res.status === 403) {
+          await clearPersistedUserData();
           window.location.href = "/login";
           return;
         }
@@ -243,6 +246,15 @@ export function RequestsView() {
     },
     []
   );
+
+  const handleSearchTypeChange = (nextType: MediaCatalogType) => {
+    if (nextType === searchType) return;
+    searchAbortRef.current?.abort();
+    setSearchType(nextType);
+    setSearchResults([]);
+    setSearchError(null);
+    setIsSearching(searchQuery.trim().length >= 2);
+  };
 
   const handleSearchQueryChange = (nextQuery: string) => {
     setSearchQuery(nextQuery);
@@ -373,7 +385,7 @@ export function RequestsView() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h1 className="text-2xl font-display font-bold tracking-tight flex items-center gap-2.5">
-              <BookmarkPlus size={22} className="text-primary" />
+              <BookmarkPlus size={22} className="text-foreground" />
               Media Requests
             </h1>
             <p className="text-sm text-muted-foreground mt-1">
@@ -402,7 +414,7 @@ export function RequestsView() {
                   type="button"
                   size="sm"
                   variant={searchType === "movie" ? "default" : "ghost"}
-                  onClick={() => setSearchType("movie")}
+                  onClick={() => handleSearchTypeChange("movie")}
                   className="gap-1.5 rounded-lg text-xs font-semibold cursor-pointer px-3"
                 >
                   <Film size={14} />
@@ -412,7 +424,7 @@ export function RequestsView() {
                   type="button"
                   size="sm"
                   variant={searchType === "tv" ? "default" : "ghost"}
-                  onClick={() => setSearchType("tv")}
+                  onClick={() => handleSearchTypeChange("tv")}
                   className="gap-1.5 rounded-lg text-xs font-semibold cursor-pointer px-3"
                 >
                   <Tv size={14} />
@@ -459,6 +471,12 @@ export function RequestsView() {
               <p className="text-sm text-muted-foreground py-2">
                 No TMDB results found for &ldquo;{searchQuery.trim()}&rdquo;.
               </p>
+            )}
+
+            {isSearching && searchResults.length === 0 && (
+              <div className="pt-1">
+                <RequestCardSkeleton count={2} />
+              </div>
             )}
 
             {searchResults.length > 0 && (
@@ -627,7 +645,7 @@ export function RequestsView() {
                   type="button"
                   onClick={() => setFeedFilter(tab.key)}
                   className={cn(
-                    "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
+                    "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
                       ? "bg-primary text-primary-foreground shadow-xs"
                       : "bg-muted/70 text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -649,11 +667,7 @@ export function RequestsView() {
         </div>
 
         {isLoadingRequests ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {Array.from({ length: 4 }).map((_, idx) => (
-              <Skeleton key={idx} className="h-36 w-full rounded-xl" />
-            ))}
-          </div>
+          <RequestCardSkeleton count={4} />
         ) : filteredRequests.length === 0 ? (
           <Card className="border-dashed border-border/70 bg-card/40">
             <CardContent className="flex flex-col items-center justify-center py-12 text-center">
@@ -735,7 +749,7 @@ export function RequestsView() {
                             </p>
                           )}
                           {req.admin_notes && (
-                            <p className="text-xs text-primary mt-1 inline-flex items-start gap-1">
+                            <p className="text-xs text-foreground mt-1 inline-flex items-start gap-1">
                               <MessageSquare size={11} className="shrink-0 mt-0.5" />
                               <span>{req.admin_notes}</span>
                             </p>
@@ -745,7 +759,7 @@ export function RequestsView() {
 
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-                          <ThumbsUp size={12} className={req.is_mine ? "text-primary" : ""} />
+                          <ThumbsUp size={12} className={req.is_mine ? "text-foreground" : ""} />
                           {req.vote_count} {req.vote_count === 1 ? "vote" : "votes"}
                         </span>
 
@@ -788,7 +802,7 @@ export function RequestsView() {
                             type="button"
                             size="sm"
                             variant="ghost"
-                            className="h-7 text-xs text-primary hover:text-primary cursor-pointer"
+                            className="h-7 text-xs text-foreground hover:text-foreground cursor-pointer"
                             onClick={() =>
                               openActionModal({
                                 tmdb_id: req.tmdb_id,
@@ -826,9 +840,9 @@ export function RequestsView() {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {dialogTarget?.isUpvote ? (
-                <ThumbsUp size={16} className="text-primary" />
+                <ThumbsUp size={16} className="text-foreground" />
               ) : (
-                <BookmarkPlus size={16} className="text-primary" />
+                <BookmarkPlus size={16} className="text-foreground" />
               )}
               {dialogTarget?.isUpvote ? "Upvote Media Request" : "Request Title"}
             </DialogTitle>

@@ -3,22 +3,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSession } from "@/lib/session";
 import { redeemInviteKeyAndCreateUser } from "@/lib/db";
+import { passwordSchema, usernameSchema } from "@/lib/auth-utils";
 import { createRouteLogger, elapsedMs } from "@/lib/logger";
 
 const registerSchema = z.object({
-  username: z
-    .string()
-    .trim()
-    .min(3, "Username must be at least 3 characters")
-    .max(32, "Username must be at most 32 characters")
-    .regex(
-      /^[a-zA-Z0-9_.-]+$/,
-      "Username can only contain letters, numbers, underscores, dots, or hyphens"
-    ),
-  password: z
-    .string()
-    .min(8, "Password must be at least 8 characters")
-    .max(100, "Password must be at most 100 characters"),
+  username: usernameSchema,
+  password: passwordSchema,
   inviteKey: z.string().trim().min(1, "Invite key is required"),
 });
 

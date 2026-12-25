@@ -1,77 +1,8 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import {
-  VIDEO_EXTENSIONS,
-  AUDIO_EXTENSIONS,
-  ARCHIVE_EXTENSIONS,
-  SUBTITLE_EXTENSIONS,
-  IMAGE_EXTENSIONS,
-  DOCUMENT_EXTENSIONS,
-} from "./constants";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
-}
-
-export function getFileType(
-  filename: string
-): "video" | "audio" | "archive" | "subtitle" | "image" | "document" | "other" {
-  const ext = filename.split(".").pop()?.toLowerCase() || "";
-  if (VIDEO_EXTENSIONS.has(ext)) return "video";
-  if (AUDIO_EXTENSIONS.has(ext)) return "audio";
-  if (ARCHIVE_EXTENSIONS.has(ext)) return "archive";
-  if (SUBTITLE_EXTENSIONS.has(ext)) return "subtitle";
-  if (IMAGE_EXTENSIONS.has(ext)) return "image";
-  if (DOCUMENT_EXTENSIONS.has(ext)) return "document";
-  return "other";
-}
-
-export function getMimeType(filename: string): string {
-  const ext = filename.split(".").pop()?.toLowerCase() || "";
-  const mimeMap: Record<string, string> = {
-    mp4: "video/mp4",
-    mkv: "video/x-matroska",
-    avi: "video/x-msvideo",
-    mov: "video/quicktime",
-    webm: "video/webm",
-    ts: "video/mp2t",
-    flv: "video/x-flv",
-    wmv: "video/x-ms-wmv",
-    m4v: "video/x-m4v",
-    mpg: "video/mpeg",
-    mpeg: "video/mpeg",
-    m2ts: "video/mp2t",
-    vob: "video/x-ms-vob",
-    "3gp": "video/3gpp",
-    ogv: "video/ogg",
-    mp3: "audio/mpeg",
-    flac: "audio/flac",
-    aac: "audio/aac",
-    ogg: "audio/ogg",
-    wav: "audio/wav",
-    wma: "audio/x-ms-wma",
-    m4a: "audio/mp4",
-    opus: "audio/opus",
-    zip: "application/zip",
-    rar: "application/x-rar-compressed",
-    "7z": "application/x-7z-compressed",
-    tar: "application/x-tar",
-    gz: "application/gzip",
-    srt: "text/plain",
-    vtt: "text/vtt",
-    ass: "text/plain",
-    ssa: "text/plain",
-    sub: "text/plain",
-    jpg: "image/jpeg",
-    jpeg: "image/jpeg",
-    png: "image/png",
-    gif: "image/gif",
-    webp: "image/webp",
-    svg: "image/svg+xml",
-    pdf: "application/pdf",
-    txt: "text/plain",
-  };
-  return mimeMap[ext] || "application/octet-stream";
 }
 
 export function formatBytes(bytes: number): string {
@@ -82,48 +13,6 @@ export function formatBytes(bytes: number): string {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
 }
 
-export function getExtension(filename: string): string {
-  return filename.split(".").pop()?.toLowerCase() || "";
-}
-
-export function parseFilename(filename: string) {
-  let title = filename;
-  let year = "";
-
-  title = title.replace(/\.[^/.]+$/, "");
-
-  const match = title.match(/^(.*?)[. _-](\b(?:19|20)\d{2}\b)/);
-
-  if (match) {
-    title = match[1];
-    year = match[2];
-  } else {
-    title = title.replace(/(1080p|720p|2160p|4k|bluray|web-dl|hevc|x264|x265|remux).*/i, "");
-  }
-
-  title = title.replace(/[\._]/g, " ").trim();
-
-  return { title, year };
-}
-
-export function buildBreadcrumbs(
-  path: string
-): { name: string; path: string }[] {
-  const segments = path.split("/").filter(Boolean);
-  const breadcrumbs = [{ name: "Home", path: "/" }];
-
-  let currentPath = "";
-  for (const segment of segments) {
-    currentPath += "/" + segment;
-    breadcrumbs.push({
-      name: decodeURIComponent(segment),
-      path: currentPath,
-    });
-  }
-
-  return breadcrumbs;
-}
-
 export interface SafeJsonResponse<T = Record<string, any>> {
   ok: boolean;
   status: number;
@@ -131,10 +20,6 @@ export interface SafeJsonResponse<T = Record<string, any>> {
   error: string | null;
 }
 
-/**
- * Normalizes error messages into clean, concise descriptions suitable for toasts.
- * Strips technical noise, HTML tags, and provides friendly summaries.
- */
 export function cleanErrorMessage(msg: unknown): string {
   if (!msg) return "An unexpected error occurred";
   let str =
@@ -163,11 +48,6 @@ export function cleanErrorMessage(msg: unknown): string {
   return str;
 }
 
-/**
- * Safely parses a fetch Response as JSON without ever throwing a SyntaxError.
- * Handles HTML error pages (e.g. Cloudflare / Nginx 502), empty bodies, and plain text.
- * Guarantees that neither .json() nor .text() exceptions break caller flows.
- */
 export async function safeParseJson<T = Record<string, any>>(
   res: Response,
   fallbackMessage = "Request failed"

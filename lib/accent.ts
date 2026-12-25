@@ -19,7 +19,6 @@ export const ACCENT_PRESETS: AccentPreset[] = [
 
 export const DEFAULT_ACCENT = ACCENT_PRESETS[0].hex;
 
-/** Accepts `#rgb` / `#rrggbb` and returns a normalized lowercase `#rrggbb` or null. */
 export function normalizeHex(input: string): string | null {
   const raw = input.trim().replace(/^#/, "");
   if (/^[0-9a-fA-F]{3}$/.test(raw)) {
@@ -35,7 +34,6 @@ export function normalizeHex(input: string): string | null {
 const srgbToLinear = (c: number): number =>
   c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 
-/** WCAG relative luminance of a hex color (0 = black, 1 = white). */
 export function relativeLuminance(hex: string): number {
   const normalized = normalizeHex(hex) || DEFAULT_ACCENT;
   const r = parseInt(normalized.slice(1, 3), 16) / 255;
@@ -46,51 +44,8 @@ export function relativeLuminance(hex: string): number {
   );
 }
 
-/** Pick readable foreground (near-black vs near-white) for a given accent hex. */
 export function accentForeground(hex: string): string {
   return relativeLuminance(hex) > 0.4
     ? "oklch(0.2 0.02 250)"
     : "oklch(0.98 0.01 70)";
-}
-
-export function applyAccent(hex: string): void {
-  const normalized = normalizeHex(hex) || DEFAULT_ACCENT;
-  const style = document.documentElement.style;
-  style.setProperty("--primary", normalized);
-  style.setProperty("--ring", normalized);
-  style.setProperty("--primary-foreground", accentForeground(normalized));
-}
-
-/** Return the stored custom accent override, or null when using the theme default. */
-export function getCustomAccent(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const stored = localStorage.getItem(ACCENT_STORAGE_KEY);
-    return stored ? normalizeHex(stored) : null;
-  } catch {
-    return null;
-  }
-}
-
-/** Remove any custom accent override so the active theme's default accent takes effect. */
-export function clearStoredAccent(): void {
-  if (typeof window !== "undefined") {
-    try {
-      localStorage.removeItem(ACCENT_STORAGE_KEY);
-    } catch {}
-  }
-  if (typeof document !== "undefined") {
-    const style = document.documentElement.style;
-    style.removeProperty("--primary");
-    style.removeProperty("--ring");
-    style.removeProperty("--primary-foreground");
-  }
-}
-
-export function getStoredAccent(): string {
-  return getCustomAccent() || DEFAULT_ACCENT;
-}
-
-export function storeAccent(hex: string): void {
-  localStorage.setItem(ACCENT_STORAGE_KEY, hex);
 }

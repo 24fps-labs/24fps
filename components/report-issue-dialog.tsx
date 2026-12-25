@@ -40,9 +40,13 @@ export function ReportIssueDialog({
   mediaLabel,
   onSuccess,
 }: ReportIssueDialogProps) {
-  const [category, setCategory] = useState<IssueCategory>(
-    mediaId || fileId ? "playback_failure" : "other"
-  );
+  const defaultCategory: IssueCategory = mediaId || fileId ? "playback_failure" : "other";
+  const targetKey = `${open ? 1 : 0}:${mediaId ?? ""}:${fileId ?? ""}`;
+  const [categoryState, setCategoryState] = useState<{
+    key: string;
+    value: IssueCategory;
+  } | null>(null);
+  const category = categoryState?.key === targetKey ? categoryState.value : defaultCategory;
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -71,6 +75,7 @@ export function ReportIssueDialog({
       toast.success("Issue reported", {
         description: "Administrators have been notified.",
       });
+      setCategoryState(null);
       setTitle("");
       setDescription("");
       onOpenChange(false);
@@ -84,20 +89,26 @@ export function ReportIssueDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-2rem)] sm:max-w-md rounded-xl bg-background/95 backdrop-blur-xl border-border/60">
+      <DialogContent className="w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto sm:max-w-md rounded-2xl border-0 bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--menu-shadow)]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Flag size={16} className="text-primary" />
+            <Flag size={16} className="shrink-0 text-foreground" />
             Report an Issue
           </DialogTitle>
           {mediaLabel && (
-            <DialogDescription className="truncate">
-              Tagged media: <span className="text-foreground font-medium">{mediaLabel}</span>
+            <DialogDescription className="flex flex-col gap-1 pt-1">
+              <span className="text-xs text-muted-foreground">Tagged media</span>
+              <span
+                title={mediaLabel}
+                className="block w-full truncate rounded-lg border border-white/10 bg-black/35 px-2.5 py-1.5 font-mono text-[11px] text-foreground/90"
+              >
+                {mediaLabel}
+              </span>
             </DialogDescription>
           )}
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 mt-2">
+        <form onSubmit={handleSubmit} className="min-w-0 space-y-4 mt-2">
           <div className="space-y-1.5">
             <label htmlFor="issue-category" className="text-xs font-medium text-muted-foreground">
               Category
@@ -106,7 +117,12 @@ export function ReportIssueDialog({
               <select
                 id="issue-category"
                 value={category}
-                onChange={(e) => setCategory(e.target.value as IssueCategory)}
+                onChange={(e) =>
+                  setCategoryState({
+                    key: targetKey,
+                    value: e.target.value as IssueCategory,
+                  })
+                }
                 className="w-full h-9 appearance-none rounded-md border border-input bg-background pl-3 pr-9 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={isSubmitting}
               >

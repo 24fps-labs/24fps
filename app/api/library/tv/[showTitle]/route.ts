@@ -19,7 +19,13 @@ export async function GET(
     if (errorResponse) return errorResponse;
 
     const { showTitle: rawParam } = await params;
-    const decoded = decodeURIComponent(rawParam).trim();
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(rawParam).trim();
+    } catch {
+      log.warn({ userId: user.id, status: 400, reason: "invalid_uri" }, "Invalid TV show parameter");
+      return NextResponse.json({ error: "Invalid show identifier" }, { status: 400 });
+    }
     const showIdentifier = /^\d+$/.test(decoded) ? Number(decoded) : decoded;
 
     const baseEtag = await getLibEtag(user.id);

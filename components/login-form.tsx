@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { passwordSchema, sanitizeRedirectPath, usernameSchema } from "@/lib/auth-utils";
 import { safeParseJson } from "@/lib/utils";
 
 const loginSchema = z.object({
@@ -18,16 +19,8 @@ const loginSchema = z.object({
 
 const registerSchema = z
   .object({
-    username: z
-      .string()
-      .trim()
-      .min(3, "Username must be at least 3 characters")
-      .max(32, "Username must be at most 32 characters")
-      .regex(
-        /^[a-zA-Z0-9_.-]+$/,
-        "Username can only contain letters, numbers, underscores, dots, or hyphens"
-      ),
-    password: z.string().min(8, "Password must be at least 8 characters").max(100),
+    username: usernameSchema,
+    password: passwordSchema,
     confirmPassword: z.string(),
     inviteKey: z.string().trim().min(1, "Invite key is required"),
   })
@@ -114,7 +107,7 @@ export function LoginForm({ onSuccess }: LoginFormProps = {}) {
       if (onSuccess) {
         onSuccess();
       } else {
-        const destination = searchParams.get("redirect") || "/";
+        const destination = sanitizeRedirectPath(searchParams.get("redirect"));
         router.push(destination);
         router.refresh();
       }
@@ -129,7 +122,7 @@ export function LoginForm({ onSuccess }: LoginFormProps = {}) {
     <Card className="w-full max-w-md border-border/50 bg-card/80 backdrop-blur-xl shadow-2xl shadow-primary/5">
       <CardHeader className="text-center space-y-2">
         <div className="mx-auto w-12 h-12 rounded-xl bg-linear-to-br from-primary to-primary/60 flex items-center justify-center mb-2">
-          <span className="text-2xl font-bold text-primary-foreground">R</span>
+          <span className="text-xl font-bold text-primary-foreground">24</span>
         </div>
         <CardTitle className="text-2xl font-bold tracking-tight">
           {authMode === "login" ? "Welcome back" : "Redeem invite key"}
@@ -203,7 +196,7 @@ export function LoginForm({ onSuccess }: LoginFormProps = {}) {
               <div className="space-y-4">
                 <div className="space-y-2">
                   <label htmlFor="reg-invite-key" className="text-sm font-medium flex items-center gap-1.5">
-                    <KeyRound size={14} className="text-primary" />
+                    <KeyRound size={14} className="text-foreground" />
                     Invite Key
                   </label>
                   <Input

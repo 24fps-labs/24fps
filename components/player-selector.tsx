@@ -1,13 +1,14 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { PLAYERS } from "@/lib/constants";
+import { useState, type ReactNode } from "react";
+import { LOCAL_DAEMON_PLAYERS, PLAYERS } from "@/lib/constants";
+import { playViaDaemon, toastDaemonPlayResult } from "@/lib/daemon";
 import { buildPlayerURL } from "@/lib/players";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { toast } from "sonner";
-import { ExternalLink, PlayCircle } from "lucide-react";
+import { ExternalLink, Loader2, PlayCircle } from "lucide-react";
 
 interface PlayerSelectorProps {
   value: string;
@@ -24,32 +25,21 @@ export function PlayerSelector({
   onCustomTemplateChange,
   footerAction,
 }: PlayerSelectorProps) {
-  const SERVER_LAUNCH_PLAYERS = ["mpv", "vlc", "iina"];
+  const [isTesting, setIsTesting] = useState(false);
 
   const handleTest = async () => {
-    if (SERVER_LAUNCH_PLAYERS.includes(value)) {
-      toast.info("Launching player...", {
-        description: "The player will open in test mode to verify it works.",
-      });
+    if (isTesting) return;
 
+    if (LOCAL_DAEMON_PLAYERS.includes(value)) {
+      setIsTesting(true);
       try {
-        const res = await fetch("http://localhost:9070/play", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ player: value, url: "https://test-url.24fps.local/test.mp4" }),
+        const result = await playViaDaemon({
+          player: value,
+          url: "https://test-url.24fps.local/test.mp4",
         });
-
-        if (res.ok) {
-          toast.success(`${value.toUpperCase()} launched via local daemon!`);
-        } else {
-          toast.error(`Failed to launch ${value}`, {
-            description: "Aemond returned an error status.",
-          });
-        }
-      } catch {
-        toast.error("Network error", {
-          description: "Ensure Aemond is running on port 9070 on your machine.",
-        });
+        toastDaemonPlayResult(value, result);
+      } finally {
+        setIsTesting(false);
       }
       return;
     }
@@ -73,11 +63,11 @@ export function PlayerSelector({
     <Card>
       <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-4">
         <CardTitle className="text-lg flex items-center gap-2">
-          <PlayCircle size={18} className="text-primary" />
+          <PlayCircle size={18} className="text-foreground" />
           Media Player
         </CardTitle>
         <CardDescription>
-          Choose which player opens when you click &quot;Stream&quot;
+          Choose the external player used when streaming a title
         </CardDescription>
       </CardHeader>
       <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0 space-y-4">
@@ -88,9 +78,9 @@ export function PlayerSelector({
               type="button"
               onClick={() => onChange(player.id)}
               aria-pressed={value === player.id}
-              className={`px-3.5 py-3 cursor-pointer rounded-xl border text-left transition-all duration-200 ${
+              className={`px-3.5 py-3 cursor-pointer rounded-xl border text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring)] focus-visible:ring-offset-2 focus-visible:ring-offset-card ${
                 value === player.id
-                  ? "border-primary bg-primary/10 text-primary"
+                  ? "border-[var(--ring)] ring-2 ring-[var(--ring)]/65 bg-primary/10 text-foreground"
                   : "border-border/50 bg-background/30 hover:border-border hover:bg-muted/50 text-muted-foreground"
               }`}
             >
@@ -116,7 +106,7 @@ export function PlayerSelector({
               id="custom-player-template"
             />
             <p className="text-xs text-muted-foreground">
-              Use <code className="text-primary">{"{url}"}</code> as a placeholder for the stream URL
+              Use <code className="text-foreground">{"{url}"}</code> as a placeholder for the stream URL
             </p>
           </div>
         )}
@@ -126,11 +116,17 @@ export function PlayerSelector({
             type="button"
             variant="outline"
             onClick={handleTest}
+            disabled={isTesting}
+            aria-busy={isTesting}
             className="gap-2 cursor-pointer"
             id="test-player"
           >
-            <ExternalLink size={14} />
-            Test player
+            {isTesting ? (
+              <Loader2 size={14} className="animate-spin" />
+            ) : (
+              <ExternalLink size={14} />
+            )}
+            {isTesting ? "Launching..." : "Test player"}
           </Button>
           {footerAction}
         </div>

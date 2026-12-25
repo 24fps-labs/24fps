@@ -16,8 +16,9 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
+import { IssueCardSkeleton } from "@/components/skeletons";
 import { ReportIssueDialog } from "@/components/report-issue-dialog";
+import { clearPersistedUserData } from "@/lib/store";
 import type { IssueCategory, IssueStatus } from "@/lib/db/schema";
 import { cleanErrorMessage, cn, safeParseJson } from "@/lib/utils";
 
@@ -95,6 +96,7 @@ export function IssuesView() {
     try {
       const res = await fetch("/api/issues", { cache: "no-store" });
       if (res.status === 401 || res.status === 403) {
+        await clearPersistedUserData();
         window.location.href = "/login";
         return;
       }
@@ -151,7 +153,7 @@ export function IssuesView() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-display font-bold tracking-tight flex items-center gap-2.5">
-            <Flag size={22} className="text-primary" />
+            <Flag size={22} className="text-foreground" />
             My Issues
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
@@ -193,7 +195,7 @@ export function IssuesView() {
               type="button"
               onClick={() => setStatusFilter(key)}
               className={cn(
-                "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer",
+                "inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 active
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-muted/70 text-muted-foreground hover:text-foreground hover:bg-muted"
@@ -214,11 +216,7 @@ export function IssuesView() {
       </div>
 
       {isLoading ? (
-        <div className="space-y-3">
-          {Array.from({ length: 4 }).map((_, idx) => (
-            <Skeleton key={idx} className="h-32 w-full rounded-xl" />
-          ))}
-        </div>
+        <IssueCardSkeleton count={4} />
       ) : filtered.length === 0 ? (
         <Card className="border-dashed border-border/70 bg-card/40">
           <CardContent className="flex flex-col items-center justify-center py-14 text-center">
@@ -287,7 +285,7 @@ export function IssuesView() {
 
                   {(report.mediaTitleSnapshot || report.fileNameSnapshot) && (
                     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
-                      <Film size={13} className="text-primary shrink-0" />
+                      <Film size={13} className="text-foreground shrink-0" />
                       {report.mediaTitleSnapshot && (
                         <span className="font-medium text-foreground">
                           {report.mediaTitleSnapshot}
@@ -303,7 +301,7 @@ export function IssuesView() {
 
                   {report.adminNotes && (
                     <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-1">
-                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-primary">
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-foreground">
                         <span className="inline-flex items-center gap-1.5">
                           <MessageSquare size={12} />
                           Admin Note

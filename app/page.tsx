@@ -1,6 +1,5 @@
 import { redirect } from "next/navigation";
-import { getSession } from "@/lib/session";
-import { getAuthenticatedUser } from "@/lib/api-auth";
+import { getAuthenticatedUserWithSession } from "@/lib/api-auth";
 import { TopNavbar } from "@/components/top-navbar";
 import { FileBrowser } from "@/components/file-browser";
 
@@ -13,12 +12,13 @@ interface HomePageProps {
 }
 
 export default async function HomePage({ searchParams }: HomePageProps) {
-  const user = await getAuthenticatedUser();
+  const [{ session, user }, params] = await Promise.all([
+    getAuthenticatedUserWithSession(),
+    searchParams,
+  ]);
   if (!user || user.status !== "active") {
     redirect("/login");
   }
-
-  const [session, params] = await Promise.all([getSession(), searchParams]);
   const initialTab =
     params.tab === "tv" ? "tv" : params.tab === "movies" ? "movies" : undefined;
   const parsedShowId =

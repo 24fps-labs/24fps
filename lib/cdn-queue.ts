@@ -126,6 +126,7 @@ export function enqueueCdnJob<T>(options: EnqueueCdnJobOptions<T>): Promise<T> {
 
   return new Promise<T>((resolve, reject) => {
     let settled = false;
+    let slotReleased = false;
     let execTimer: ReturnType<typeof setTimeout> | undefined;
 
     const cleanupUserAndListeners = () => {
@@ -137,25 +138,28 @@ export function enqueueCdnJob<T>(options: EnqueueCdnJobOptions<T>): Promise<T> {
       activeUserIds.delete(userId);
     };
 
+    const releaseActiveSlot = () => {
+      if (slotReleased) return;
+      slotReleased = true;
+      if (state.active === job) {
+        state.active = null;
+        pumpQueue(queueKey);
+      }
+    };
+
     const finishSuccess = (value: T) => {
+      releaseActiveSlot();
       if (settled) return;
       settled = true;
       cleanupUserAndListeners();
-      if (state.active === job) {
-        state.active = null;
-      }
-      pumpQueue(queueKey);
       resolve(value);
     };
 
     const finishError = (err: unknown) => {
+      releaseActiveSlot();
       if (settled) return;
       settled = true;
       cleanupUserAndListeners();
-      if (state.active === job) {
-        state.active = null;
-      }
-      pumpQueue(queueKey);
       reject(err);
     };
 
@@ -174,14 +178,8 @@ export function enqueueCdnJob<T>(options: EnqueueCdnJobOptions<T>): Promise<T> {
         return;
       }
 
-      if (state.active === job) {
-        state.active = null;
-        cleanupUserAndListeners();
-        pumpQueue(queueKey);
-        reject(createAbortError());
-        return;
-      }
-
+      // Keep the account slot occupied until run() actually settles so rotating
+      // TorBox refresh tokens cannot overlap with the next queued job.
       cleanupUserAndListeners();
       reject(createAbortError());
     };
@@ -211,8 +209,11 @@ export function enqueueCdnJob<T>(options: EnqueueCdnJobOptions<T>): Promise<T> {
 
         if (timeoutMs > 0) {
           execTimer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
             controller.abort();
-            finishError(new Error("CDN link generation timed out"));
+            cleanupUserAndListeners();
+            reject(new Error("CDN link generation timed out"));
           }, timeoutMs);
           if (typeof execTimer === "object" && "unref" in execTimer) {
             (execTimer as { unref: () => void }).unref();

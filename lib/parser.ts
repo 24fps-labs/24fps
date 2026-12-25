@@ -190,7 +190,6 @@ const WORD_EPISODE_TAIL_RE = /[-._\s]*?(?:[-._]|\bE\b|x)[\s._-]*(\d{1,3})(?!\d)/
 /**
  * Scan a string for word-form episode numbers ("Episode 3", "Ep 5", "E 4"),
  * including list continuations ("Episode 03-04" → [3, 4], "Episode 1 Episode 2" → [1, 2]).
- * Returns the numbers in order, or null when none are present.
  */
 function scanWordEpisodes(text: string): number[] | null {
   WORD_EPISODE_RE.lastIndex = 0;
@@ -198,9 +197,6 @@ function scanWordEpisodes(text: string): number[] | null {
   let m: RegExpExecArray | null;
   while ((m = WORD_EPISODE_RE.exec(text)) !== null) {
     episodes.push(parseInt(m[1], 10));
-    // Collect contiguous list continuations right after this number
-    // ("Episode 03-04", "Episode 03 E04", "Episode 03x04"), but stop at the next
-    // "Episode" word itself (it starts a new scanWordEpisodes match naturally).
     const rest = text.slice(m.index + m[0].length);
     WORD_EPISODE_TAIL_RE.lastIndex = 0;
     let t: RegExpExecArray | null;
@@ -217,14 +213,8 @@ function scanWordEpisodes(text: string): number[] | null {
   return episodes.length > 0 ? episodes : null;
 }
 
-/**
- * Season marker in word form: "Season 1", "S1", "Season.03".
- */
 const WORD_SEASON_RE = /(?:^|[\s._-])(?:Season|S)[\s._-]*(\d{1,2})(?!\d)/i;
 
-/**
- * Ordinal season marker: "1st Season", "2nd Season", "3rd Season", "4th Season", "2nd Series".
- */
 const ORDINAL_SEASON_RE = /(?:^|[\s._-])(\d{1,2})(?:st|nd|rd|th)[\s._-]+(?:Season|Series)\b/i;
 
 /**
@@ -309,11 +299,9 @@ function detectWordFormSeasonEpisode(base: string): Detection | null {
 }
 
 function detectSeasonEpisode(base: string): Detection | null {
-  // Word form first: "Season 1 Episode 01", "Episode 4 Season 2", "Rome Season 1"
   const wordForm = detectWordFormSeasonEpisode(base);
   if (wordForm) return wordForm;
 
-  // S01E01, S01E01E02, S01E01-E02
   const seMatch = SEASON_EPISODE_RE.exec(base);
   if (seMatch) {
     const season = parseInt(seMatch[1], 10);
@@ -329,7 +317,6 @@ function detectSeasonEpisode(base: string): Detection | null {
     return { season, episodes, matchIndex: seMatch.index };
   }
 
-  // 1x01 / 01x01
   const xMatch = X_FORMAT_RE.exec(base);
   if (xMatch) {
     return {

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { requireActivePlayToken, requireActiveUser } from "@/lib/api-auth";
+import { requireDaemonOrActiveUser } from "@/lib/api-auth";
 import {
   getAccessibleFileForUser,
   getWatchedPosition,
@@ -11,7 +11,7 @@ import { createRouteLogger } from "@/lib/logger";
 export const dynamic = "force-dynamic";
 
 const progressSchema = z.object({
-  token: z.string().min(1),
+  file_id: z.number().int().positive(),
   position: z.number().nonnegative(),
   duration: z.number().nonnegative().nullable().optional(),
   completed: z.boolean(),
@@ -21,7 +21,7 @@ export async function GET(request: Request) {
   const log = createRouteLogger("/api/progress", request);
 
   try {
-    const { user, errorResponse } = await requireActiveUser();
+    const { user, errorResponse } = await requireDaemonOrActiveUser(request);
     if (errorResponse) return errorResponse;
 
     const { searchParams } = new URL(request.url);
@@ -35,7 +35,10 @@ export async function GET(request: Request) {
       );
     }
 
-    const accessible = await getAccessibleFileForUser(fileId);
+    const [accessible, row] = await Promise.all([
+      getAccessibleFileForUser(fileId),
+      getWatchedPosition(user.id, fileId),
+    ]);
     if (!accessible) {
       log.warn({ userId: user.id, fileId, status: 404 }, "Progress requested for unavailable file");
       return NextResponse.json(
@@ -44,7 +47,6 @@ export async function GET(request: Request) {
       );
     }
 
-    const row = await getWatchedPosition(user.id, fileId);
     log.debug({ userId: user.id, fileId, found: Boolean(row), status: 200 }, "Fetched watch progress");
 
     if (!row) {
@@ -66,31 +68,32 @@ export async function POST(request: Request) {
   const log = createRouteLogger("/api/progress", request);
 
   try {
+    const { user, authMethod, errorResponse } = await requireDaemonOrActiveUser(request);
+    if (errorResponse) return errorResponse;
+
     let body: unknown;
     try {
       body = await request.json();
     } catch {
-      log.warn({ status: 400, reason: "invalid_json" }, "Rejected progress update");
+      log.warn({ userId: user.id, authMethod, status: 400, reason: "invalid_json" }, "Rejected progress update");
       return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
     }
 
     const parsed = progressSchema.safeParse(body);
     if (!parsed.success) {
-      log.warn({ status: 400, reason: "validation_failed" }, "Rejected progress payload");
+      log.warn({ userId: user.id, authMethod, status: 400, reason: "validation_failed" }, "Rejected progress payload");
       return NextResponse.json(
         { error: parsed.error.issues[0].message },
         { status: 400 }
       );
     }
 
-    const { token, position, duration, completed } = parsed.data;
-    const { payload, errorResponse } = await requireActivePlayToken(token);
-    if (errorResponse) return errorResponse;
+    const { file_id: fileId, position, duration, completed } = parsed.data;
 
-    const accessible = await getAccessibleFileForUser(payload.fileId);
+    const accessible = await getAccessibleFileForUser(fileId);
     if (!accessible) {
       log.warn(
-        { userId: payload.userId, fileId: payload.fileId, status: 404 },
+        { userId: user.id, fileId, authMethod, status: 404 },
         "Progress reported for unavailable file"
       );
       return NextResponse.json(
@@ -104,8 +107,8 @@ export async function POST(request: Request) {
     const isCompleted = completed || withinLastMinute;
 
     await upsertWatchedPosition(
-      payload.userId,
-      payload.fileId,
+      user.id,
+      fileId,
       position,
       duration ?? null,
       isCompleted
@@ -113,12 +116,12 @@ export async function POST(request: Request) {
 
     if (isCompleted) {
       log.info(
-        { userId: payload.userId, fileId: payload.fileId, position, duration: duration ?? null },
+        { userId: user.id, fileId, authMethod, position, duration: duration ?? null },
         "Playback marked completed"
       );
     } else {
       log.debug(
-        { userId: payload.userId, fileId: payload.fileId, position, duration: duration ?? null },
+        { userId: user.id, fileId, authMethod, position, duration: duration ?? null },
         "Saved watch progress tick"
       );
     }

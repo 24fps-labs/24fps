@@ -136,7 +136,7 @@ describe("parseMediaFilename — brackets", () => {
 
   test("quality tag inside a bracket is not treated as a year", () => {
     const r = parseMediaFilename("Some.Movie.(1080p).mkv");
-    expect(r.mediaType).toBe("other"); // no year anywhere
+    expect(r.mediaType).toBe("other");
     expect(r.year).toBeUndefined();
   });
 

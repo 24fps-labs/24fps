@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
+import { AnimatePresence, motion } from "motion/react";
 import { PlayerSelector } from "@/components/player-selector";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,23 +19,14 @@ import {
   Save,
   Loader2,
   Palette,
-  Check,
-  Plus,
-  RotateCcw,
   UserCog,
   Eye,
   EyeOff,
   KeyRound,
+  Copy,
+  Check,
+  Terminal,
 } from "lucide-react";
-import {
-  ACCENT_PRESETS,
-  getCustomAccent,
-  clearStoredAccent,
-  storeAccent,
-  applyAccent,
-  normalizeHex,
-} from "@/lib/accent";
-import { APP_THEMES, getThemePreset, type AppThemeId } from "@/lib/themes";
 import { usernameSchema, passwordSchema } from "@/lib/auth-utils";
 import { useFileStore } from "@/lib/store";
 import { safeParseJson, cleanErrorMessage } from "@/lib/utils";
@@ -42,19 +34,23 @@ import { safeParseJson, cleanErrorMessage } from "@/lib/utils";
 interface SettingsClientProps {
   initialUsername: string;
   initialPlayerProtocol: string;
+  daemonKey: string;
 }
 
 export function SettingsClient({
   initialUsername = "",
   initialPlayerProtocol,
+  daemonKey,
 }: SettingsClientProps) {
   const router = useRouter();
-  const { theme, setTheme, hydrateTheme } = useFileStore();
+  const {
+    dynamicBannerColors,
+    setDynamicBannerColors,
+    hydrateDynamicBannerColors,
+  } = useFileStore();
   const [playerProtocol, setPlayerProtocol] = useState(initialPlayerProtocol);
   const [customTemplate, setCustomTemplate] = useState("");
   const [isSaving, setIsSaving] = useState(false);
-  const [customAccent, setCustomAccent] = useState<string | null>(null);
-  const [customHex, setCustomHex] = useState(getThemePreset("obsidian").accent);
 
   const [savedUsername, setSavedUsername] = useState(initialUsername);
   const [usernameInput, setUsernameInput] = useState(initialUsername);
@@ -70,27 +66,30 @@ export function SettingsClient({
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [isSavingPassword, setIsSavingPassword] = useState(false);
 
-  const activeThemePreset = getThemePreset(theme);
-  const accentHex = customAccent ?? activeThemePreset.accent;
+  const [showDaemonKey, setShowDaemonKey] = useState(false);
+  const [daemonKeyCopied, setDaemonKeyCopied] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
-    hydrateTheme();
+    hydrateDynamicBannerColors();
     Promise.resolve().then(() => {
       if (cancelled) return;
       const saved = localStorage.getItem("24fps-player-protocol");
       const savedTemplate = localStorage.getItem("24fps-custom-template");
       if (saved && !initialPlayerProtocol) setPlayerProtocol(saved);
       if (savedTemplate) setCustomTemplate(savedTemplate);
-
-      const storedAccent = getCustomAccent();
-      setCustomAccent(storedAccent);
-      setCustomHex(storedAccent ?? getThemePreset(useFileStore.getState().theme).accent);
     });
     return () => {
       cancelled = true;
     };
-  }, [initialPlayerProtocol, hydrateTheme]);
+  }, [initialPlayerProtocol, hydrateDynamicBannerColors]);
 
   useEffect(() => {
     if (!initialUsername) return;
@@ -118,8 +117,12 @@ export function SettingsClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ playerProtocol }),
       });
-      if (!res.ok) {
-        throw new Error("Save failed");
+      const { ok, error } = await safeParseJson(res, "Failed to save preferences");
+      if (!ok) {
+        toast.error("Failed to save preferences", {
+          description: cleanErrorMessage(error),
+        });
+        return;
       }
 
       toast.success("Preferences saved");
@@ -131,45 +134,24 @@ export function SettingsClient({
     }
   };
 
-  const handleSetTheme = (nextTheme: AppThemeId) => {
-    setTheme(nextTheme);
-    if (!customAccent) {
-      setCustomHex(getThemePreset(nextTheme).accent);
-    }
-    toast.success(`Theme set to ${getThemePreset(nextTheme).label}`);
-  };
-
-  const handleSetAccent = (hex: string) => {
-    const normalized = normalizeHex(hex);
-    if (!normalized) {
-      toast.error("Invalid hex color");
-      return;
-    }
-    setCustomAccent(normalized);
-    setCustomHex(normalized);
-    applyAccent(normalized);
-    storeAccent(normalized);
-    toast.success("Theme accent updated");
-  };
-
-  const handleResetAccent = () => {
-    clearStoredAccent();
-    setCustomAccent(null);
-    setCustomHex(activeThemePreset.accent);
-    toast.success("Accent reset to theme default");
-  };
+  const trimmedUsername = usernameInput.trim();
+  const isUsernameUnchanged = trimmedUsername === savedUsername;
+  const canSubmitPassword =
+    currentPassword.length > 0 &&
+    newPassword.length > 0 &&
+    confirmNewPassword.length > 0;
 
   const handleUpdateUsername = async (e: React.FormEvent) => {
     e.preventDefault();
     setUsernameError(null);
 
-    const parsed = usernameSchema.safeParse(safeUsernameInput);
+    const parsed = usernameSchema.safeParse(usernameInput);
     if (!parsed.success) {
       setUsernameError(parsed.error.issues[0].message);
       return;
     }
 
-    if (parsed.data === safeSavedUsername) {
+    if (parsed.data === savedUsername) {
       return;
     }
 
@@ -262,7 +244,7 @@ export function SettingsClient({
       setShowNewPassword(false);
       setShowConfirmPassword(false);
       toast.success("Password updated", {
-        description: "Other signed-in sessions have been signed out.",
+        description: "Other sessions were signed out and your daemon key was rotated.",
       });
       router.refresh();
     } catch {
@@ -274,14 +256,17 @@ export function SettingsClient({
     }
   };
 
-  const safeUsernameInput = usernameInput ?? initialUsername ?? "";
-  const safeSavedUsername = savedUsername ?? initialUsername ?? "";
-  const trimmedUsername = safeUsernameInput.trim();
-  const isUsernameUnchanged = trimmedUsername === safeSavedUsername;
-  const canSubmitPassword =
-    (currentPassword ?? "").length > 0 &&
-    (newPassword ?? "").length > 0 &&
-    (confirmNewPassword ?? "").length > 0;
+  const handleCopyDaemonKey = async () => {
+    try {
+      await navigator.clipboard.writeText(daemonKey);
+      setDaemonKeyCopied(true);
+      toast.success("Daemon key copied");
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setDaemonKeyCopied(false), 2000);
+    } catch {
+      toast.error("Failed to copy daemon key");
+    }
+  };
 
   return (
     <div className="mx-auto w-full max-w-6xl px-4 pt-[84px] pb-8 md:px-6 md:pt-[88px]">
@@ -289,7 +274,7 @@ export function SettingsClient({
         <Card className="lg:col-span-5">
           <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-4">
             <CardTitle className="text-lg flex items-center gap-2">
-              <UserCog size={18} className="text-primary" />
+              <UserCog size={18} className="text-foreground" />
               Account
             </CardTitle>
             <CardDescription>
@@ -308,7 +293,7 @@ export function SettingsClient({
                 <Input
                   id="account-username"
                   autoComplete="username"
-                  value={safeUsernameInput}
+                  value={usernameInput}
                   onChange={(e) => {
                     setUsernameInput(e.target.value);
                     if (usernameError) setUsernameError(null);
@@ -347,7 +332,7 @@ export function SettingsClient({
             <form onSubmit={handleUpdatePassword} className="space-y-4" noValidate>
               <div>
                 <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                  <KeyRound size={15} className="text-primary" />
+                  <KeyRound size={15} className="text-foreground" />
                   Change password
                 </h3>
                 <p className="text-xs text-muted-foreground mt-1">
@@ -506,164 +491,113 @@ export function SettingsClient({
           <Card>
             <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-4">
               <CardTitle className="text-lg flex items-center gap-2">
-                <Palette size={18} className="text-primary" />
-                Theme
+                <Palette size={18} className="text-foreground" />
+                Appearance
               </CardTitle>
               <CardDescription>
-                Choose a dark cinema palette and customize its accent color
+                Automatic banner color matching — saved on this device
               </CardDescription>
             </CardHeader>
-            <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0 space-y-5">
-              <div className="grid grid-cols-1 min-[480px]:grid-cols-2 gap-3">
-                {APP_THEMES.map((preset) => {
-                  const active = theme === preset.id;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleSetTheme(preset.id)}
-                      aria-pressed={active}
-                      className={`group flex items-center gap-3 rounded-xl border p-3 text-left transition-all cursor-pointer ${
-                        active
-                          ? "border-primary bg-primary/10 shadow-sm"
-                          : "border-border/60 bg-background/40 hover:border-border hover:bg-muted/40"
-                      }`}
-                    >
-                      <div
-                        className="relative h-12 w-16 shrink-0 overflow-hidden rounded-lg border border-white/10"
-                        style={{ backgroundColor: preset.bg }}
-                      >
-                        <div
-                          className="absolute inset-x-1.5 top-1.5 h-2.5 rounded-sm"
-                          style={{ backgroundColor: preset.menu }}
-                        />
-                        <div
-                          className="absolute bottom-1.5 left-1.5 h-5 w-5 rounded-sm"
-                          style={{ backgroundColor: preset.card }}
-                        />
-                        <div
-                          className="absolute bottom-1.5 left-8 h-5 w-6 rounded-sm"
-                          style={{ backgroundColor: preset.card }}
-                        />
-                        <span
-                          className="absolute right-2 top-2 h-1.5 w-3 rounded-full"
-                          style={{ backgroundColor: preset.accent }}
-                        />
-                      </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold text-foreground truncate">
-                            {preset.label}
-                          </span>
-                          {active && (
-                            <Check size={14} className="shrink-0 text-primary" />
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-0.5 truncate">
-                          {preset.description}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <Separator className="bg-border/60" />
-
-              <div className="space-y-3.5">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-foreground">Accent color</h3>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Override the active theme&apos;s default accent
-                    </p>
-                  </div>
-                  {customAccent && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleResetAccent}
-                      className="gap-1.5 text-xs text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
-                    >
-                      <RotateCcw size={13} />
-                      Reset
-                    </Button>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2.5">
-                  {ACCENT_PRESETS.map((preset) => {
-                    const active = accentHex === preset.hex;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        title={preset.label}
-                        onClick={() => handleSetAccent(preset.hex)}
-                        className={`relative h-8 w-8 rounded-full transition-all duration-200 cursor-pointer ${
-                          active
-                            ? "ring-2 ring-foreground ring-offset-2 ring-offset-card scale-110"
-                            : "ring-1 ring-border/60 hover:scale-110"
-                        }`}
-                        style={{ backgroundColor: preset.hex }}
-                        aria-label={`Set accent to ${preset.label}`}
-                      >
-                        {active && (
-                          <Check
-                            size={14}
-                            className="absolute inset-0 m-auto text-white drop-shadow"
-                          />
-                        )}
-                      </button>
-                    );
-                  })}
-
+            <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0 space-y-4">
+              <div className="flex items-center justify-between gap-4 rounded-xl border border-border/50 bg-background/40 px-3.5 py-3">
+                <div className="min-w-0">
                   <label
-                    className={`relative h-8 w-8 rounded-full cursor-pointer transition-all duration-200 ${
-                      !ACCENT_PRESETS.some((p) => p.hex === accentHex)
-                        ? "ring-2 ring-foreground ring-offset-2 ring-offset-card scale-110"
-                        : "ring-1 ring-border/60 hover:scale-110"
-                    }`}
-                    style={{
-                      background:
-                        "conic-gradient(#ef4444, #f59e0b, #22c55e, #3b82f6, #8b5cf6, #ec4899, #ef4444)",
-                    }}
-                    title="Custom color"
+                    htmlFor="dynamic-banner-colors-toggle"
+                    className="text-sm font-semibold text-foreground block cursor-pointer"
                   >
-                    <span className="absolute inset-0 flex items-center justify-center rounded-full bg-background/30">
-                      <Plus size={13} className="text-foreground" />
-                    </span>
-                    <input
-                      type="color"
-                      value={accentHex}
-                      onChange={(e) => handleSetAccent(e.target.value)}
-                      className="absolute inset-0 opacity-0 cursor-pointer"
-                      aria-label="Pick custom accent color"
-                    />
+                    Match banner colors
                   </label>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Temporarily tint Movies and Shows from the active hero banner
+                  </p>
                 </div>
 
-                <div className="flex items-center gap-2.5">
-                  <Input
-                    id="custom-accent-hex"
-                    aria-label="Custom accent hex color"
-                    placeholder="#8b5cf6"
-                    value={customHex}
-                    onChange={(e) => setCustomHex(e.target.value)}
-                    className="min-w-0 flex-1 max-w-xs font-mono text-sm"
+                <button
+                  id="dynamic-banner-colors-toggle"
+                  type="button"
+                  role="switch"
+                  aria-checked={dynamicBannerColors}
+                  onClick={() => {
+                    const next = !dynamicBannerColors;
+                    setDynamicBannerColors(next);
+                    toast.success(
+                      next
+                        ? "Banner color matching enabled"
+                        : "Banner color matching disabled"
+                    );
+                  }}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-card ${
+                    dynamicBannerColors ? "bg-primary" : "bg-muted border border-border/70"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform ${
+                      dynamicBannerColors ? "translate-x-6" : "translate-x-1"
+                    }`}
                   />
+                </button>
+              </div>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader className="p-4 pb-3 sm:p-6 sm:pb-4">
+              <CardTitle className="text-lg flex items-center gap-2">
+                <Terminal size={18} className="text-foreground" />
+                Local Daemon Key
+              </CardTitle>
+              <CardDescription>
+                Bearer token for Aemond progress sync and next-episode playback
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0 space-y-2.5">
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 min-w-0">
+                  <Input
+                    id="daemon-key"
+                    readOnly
+                    type={showDaemonKey ? "text" : "password"}
+                    value={daemonKey}
+                    aria-label="Local daemon key"
+                    className="font-mono text-xs pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowDaemonKey((prev) => !prev)}
+                    aria-label={showDaemonKey ? "Hide daemon key" : "Show daemon key"}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    {showDaemonKey ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+                <motion.div whileTap={{ scale: 0.94 }}>
                   <Button
                     type="button"
-                    onClick={() => handleSetAccent(customHex)}
-                    className="gap-1.5 cursor-pointer shrink-0"
+                    variant="outline"
+                    size="icon"
+                    onClick={handleCopyDaemonKey}
+                    aria-label="Copy daemon key"
+                    className="shrink-0 cursor-pointer"
+                    id="copy-daemon-key"
                   >
-                    <Check size={14} />
-                    Set
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.span
+                        key={daemonKeyCopied ? "check" : "copy"}
+                        initial={{ opacity: 0, scale: 0.8 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.8 }}
+                        transition={{ duration: 0.14 }}
+                        className="inline-flex"
+                      >
+                        {daemonKeyCopied ? <Check size={14} /> : <Copy size={14} />}
+                      </motion.span>
+                    </AnimatePresence>
                   </Button>
-                </div>
+                </motion.div>
               </div>
+              <p className="text-xs text-muted-foreground">
+                Set as <code className="text-foreground">DAEMON_KEY</code> in Aemond <code className="text-foreground">.env</code>. Updating your password rotates this key.
+              </p>
             </CardContent>
           </Card>
         </div>

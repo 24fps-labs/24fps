@@ -1,4 +1,3 @@
-// Session data stored in encrypted iron-session cookie
 export interface SessionData {
   userId?: number;
   sessionVersion?: number;
@@ -133,13 +132,13 @@ export interface CdnLinkRequest {
 export interface CdnLinkResponse {
   success: boolean;
   url: string;
-  playToken: string;
+  daemonKeyId: string;
 }
 
 export type CdnLinkSseEvent =
   | { type: "queued"; ahead: number }
   | { type: "processing" }
-  | { type: "ready"; url: string; playToken: string }
+  | { type: "ready"; url: string; daemonKeyId: string }
   | { type: "error"; error: string; status?: number };
 
 export interface ApiError {

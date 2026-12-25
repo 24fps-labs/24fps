@@ -4,13 +4,23 @@ import { useDeferredValue, useEffect, useState, useCallback, useRef } from "reac
 import { MoviesGrid } from "@/components/movies-grid";
 import { TvShowsGrid } from "@/components/tv-shows-grid";
 import { ContinueWatchingRow } from "@/components/continue-watching-row";
+import {
+  HeroBanner,
+  moviesToBannerItems,
+  pickRandomBannerItems,
+  tvShowsToBannerItems,
+  type BannerItem,
+} from "@/components/hero-banner";
 import { toast } from "sonner";
-import { getCachedData, setCachedData, clearLibraryCache } from "@/lib/library-cache";
-import { useFileStore } from "@/lib/store";
+import { getCachedData, setCachedData } from "@/lib/library-cache";
+import { extractBannerThemeColors } from "@/lib/banner-color";
+import { clearPersistedUserData, useFileStore } from "@/lib/store";
+import { applyThemeColors, getStoredCustomThemeColors } from "@/lib/themes";
 import { safeParseJson } from "@/lib/utils";
 import type { MovieGroup, TvShowItem } from "@/lib/types";
 
 const SEARCH_DEBOUNCE_MS = 700;
+const VISIBILITY_RELOAD_MIN_INTERVAL_MS = 10_000;
 
 function useDebouncedSearch(query: string, delayMs: number): string {
   const [debounced, setDebounced] = useState(query);
@@ -38,28 +48,39 @@ export function FileBrowser({
   initialShowId = null,
   initialQuery = "",
 }: FileBrowserProps) {
-  const {
-    activeTab,
-    selectedShowId,
-    searchQuery,
-    setActiveTab,
-    hydrateActiveTab,
-    setSelectedShowId,
-    setIsNavScrolled,
-    hydrateViewMode,
-    setSearchQuery,
-  } = useFileStore();
+  const activeTab = useFileStore((s) => s.activeTab);
+  const selectedShowId = useFileStore((s) => s.selectedShowId);
+  const searchQuery = useFileStore((s) => s.searchQuery);
+  const dynamicBannerColors = useFileStore((s) => s.dynamicBannerColors);
+  const setActiveTab = useFileStore((s) => s.setActiveTab);
+  const hydrateActiveTab = useFileStore((s) => s.hydrateActiveTab);
+  const setSelectedShowId = useFileStore((s) => s.setSelectedShowId);
+  const setIsNavScrolled = useFileStore((s) => s.setIsNavScrolled);
+  const hydrateDynamicBannerColors = useFileStore((s) => s.hydrateDynamicBannerColors);
+  const setSearchQuery = useFileStore((s) => s.setSearchQuery);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const contentStartRef = useRef<HTMLDivElement>(null);
+  const loadAbortRef = useRef<AbortController | null>(null);
+  const loadSeqRef = useRef(0);
+  const lastLoadAtRef = useRef(0);
 
   const [isInitialized, setIsInitialized] = useState(false);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [loadedTabs, setLoadedTabs] = useState<{ movies: boolean; tv: boolean }>({
+    movies: false,
+    tv: false,
+  });
+  const loadedTabsRef = useRef(loadedTabs);
+  useEffect(() => {
+    loadedTabsRef.current = loadedTabs;
+  }, [loadedTabs]);
   const debouncedSearchQuery = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
   const appliedSearchQuery = searchQuery.trim() === "" ? "" : debouncedSearchQuery;
   const deferredSearchQuery = useDeferredValue(appliedSearchQuery);
 
   useEffect(() => {
     let cancelled = false;
-    hydrateViewMode();
+    hydrateDynamicBannerColors();
     if (initialTab) {
       setActiveTab(initialTab);
     } else {
@@ -77,7 +98,7 @@ export function FileBrowser({
     initialTab,
     initialShowId,
     initialQuery,
-    hydrateViewMode,
+    hydrateDynamicBannerColors,
     hydrateActiveTab,
     setActiveTab,
     setSelectedShowId,
@@ -91,6 +112,31 @@ export function FileBrowser({
     [setSelectedShowId]
   );
 
+  const showBanner = searchQuery.trim() === "";
+  const showBannerRef = useRef(showBanner);
+  useEffect(() => {
+    showBannerRef.current = showBanner;
+  }, [showBanner]);
+
+  const syncNavScrolled = useCallback(
+    (top: number, force = false) => {
+      const contentEl = contentStartRef.current;
+      if (!contentEl || !showBannerRef.current) {
+        setIsNavScrolled(true);
+        return;
+      }
+      const threshold = Math.max(0, contentEl.offsetTop * 0.5);
+      if (force) {
+        setIsNavScrolled(top >= threshold);
+        return;
+      }
+      const prev = useFileStore.getState().isNavScrolled;
+      if (!prev && top >= threshold) setIsNavScrolled(true);
+      else if (prev && top < Math.max(0, threshold - 24)) setIsNavScrolled(false);
+    },
+    [setIsNavScrolled]
+  );
+
   useEffect(() => {
     if (!isLoading && scrollRef.current) {
       const savedScroll = sessionStorage.getItem(`webdoma_scroll_${activeTab}`);
@@ -99,14 +145,24 @@ export function FileBrowser({
           if (scrollRef.current) {
             const top = parseInt(savedScroll, 10);
             scrollRef.current.scrollTop = top;
-            setIsNavScrolled(top > 32);
+            syncNavScrolled(top, true);
           }
         });
       } else {
-        setIsNavScrolled(scrollRef.current.scrollTop > 32);
+        syncNavScrolled(scrollRef.current.scrollTop, true);
       }
+    } else if (scrollRef.current) {
+      syncNavScrolled(scrollRef.current.scrollTop, true);
     }
-  }, [isLoading, activeTab, setIsNavScrolled]);
+  }, [isLoading, activeTab, showBanner, syncNavScrolled]);
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (scrollRef.current) syncNavScrolled(scrollRef.current.scrollTop, true);
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [syncNavScrolled]);
 
   useEffect(() => {
     return () => {
@@ -119,44 +175,120 @@ export function FileBrowser({
     if (!el) return;
 
     const top = el.scrollTop;
-    const prev = useFileStore.getState().isNavScrolled;
-    if (!prev && top > 32) setIsNavScrolled(true);
-    else if (prev && top < 12) setIsNavScrolled(false);
+    syncNavScrolled(top);
 
     if (!isLoading) {
       if (el.scrollHeight > el.clientHeight) {
         sessionStorage.setItem(`webdoma_scroll_${activeTab}`, top.toString());
       }
     }
-  }, [activeTab, isLoading, setIsNavScrolled]);
+  }, [activeTab, isLoading, syncNavScrolled]);
 
   const [movies, setMovies] = useState<MovieGroup[]>([]);
   const [tvShows, setTvShows] = useState<TvShowItem[]>([]);
+  const [selectedMovieId, setSelectedMovieId] = useState<number | null>(null);
+  const [bannerByTab, setBannerByTab] = useState<{
+    movies: BannerItem[];
+    tv: BannerItem[];
+  }>({ movies: [], tv: [] });
+  const [activeBannerItem, setActiveBannerItem] = useState<BannerItem | null>(null);
+
+  const handleActiveBannerChange = useCallback((item: BannerItem | null) => {
+    setActiveBannerItem((prev) => (prev?.key === item?.key ? prev : item));
+  }, []);
+
+  const handleSelectMovie = useCallback((mediaId: number | null) => {
+    setSelectedMovieId(mediaId);
+  }, []);
+
+  const handleSelectBannerItem = useCallback(
+    (item: BannerItem) => {
+      if (item.kind === "movie") {
+        setSelectedMovieId(item.mediaId);
+      } else {
+        setSelectedShowId(item.mediaId);
+      }
+    },
+    [setSelectedShowId]
+  );
 
   const activeTabRef = useRef(activeTab);
   useEffect(() => {
     activeTabRef.current = activeTab;
   }, [activeTab]);
 
+  const markTabLoaded = useCallback((tab: "movies" | "tv") => {
+    loadedTabsRef.current = { ...loadedTabsRef.current, [tab]: true };
+    setLoadedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
+  }, []);
+
   const applyTabItems = useCallback(
     (tab: "movies" | "tv", items: MovieGroup[] | TvShowItem[]) => {
       if (activeTabRef.current !== tab) return;
-      if (tab === "movies") setMovies(items as MovieGroup[]);
-      else setTvShows(items as TvShowItem[]);
+      if (tab === "movies") {
+        const movieItems = items as MovieGroup[];
+        setMovies(movieItems);
+        setBannerByTab((prev) => {
+          const idMap = new Map(
+            moviesToBannerItems(movieItems).map((b) => [b.mediaId, b])
+          );
+          const allStillPresent =
+            prev.movies.length > 0 &&
+            prev.movies.every((b) => idMap.has(b.mediaId));
+          if (allStillPresent) {
+            return {
+              ...prev,
+              movies: prev.movies.map((b) => idMap.get(b.mediaId)!),
+            };
+          }
+          return {
+            ...prev,
+            movies: pickRandomBannerItems(Array.from(idMap.values()), 5),
+          };
+        });
+      } else {
+        const showItems = items as TvShowItem[];
+        setTvShows(showItems);
+        setBannerByTab((prev) => {
+          const idMap = new Map(
+            tvShowsToBannerItems(showItems).map((b) => [b.mediaId, b])
+          );
+          const allStillPresent =
+            prev.tv.length > 0 && prev.tv.every((b) => idMap.has(b.mediaId));
+          if (allStillPresent) {
+            return {
+              ...prev,
+              tv: prev.tv.map((b) => idMap.get(b.mediaId)!),
+            };
+          }
+          return {
+            ...prev,
+            tv: pickRandomBannerItems(Array.from(idMap.values()), 5),
+          };
+        });
+      }
+      markTabLoaded(tab);
     },
-    []
+    [markTabLoaded]
   );
 
   const loadLibrary = useCallback(
     async (forceRefresh = false) => {
       const currentTab = activeTab;
       const cacheKey = `${userId}:v2:${currentTab}`;
+      const seq = ++loadSeqRef.current;
+      loadAbortRef.current?.abort();
+      const controller = new AbortController();
+      loadAbortRef.current = controller;
+      lastLoadAtRef.current = Date.now();
 
       const cached = await getCachedData<MovieGroup[] | TvShowItem[]>(cacheKey);
+      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
+
       if (cached.data !== null && !forceRefresh) {
         applyTabItems(currentTab, cached.data);
         setIsLoading(false);
-      } else {
+      } else if (!loadedTabsRef.current[currentTab]) {
         setIsLoading(true);
       }
 
@@ -169,22 +301,27 @@ export function FileBrowser({
 
         const res = await fetch(endpoint, {
           headers,
+          signal: controller.signal,
           ...(forceRefresh ? { cache: "no-store" as const } : {}),
         });
 
+        if (seq !== loadSeqRef.current || controller.signal.aborted) return;
+
         if (res.status === 401 || res.status === 403) {
-          await clearLibraryCache();
+          await clearPersistedUserData();
           window.location.href = "/login";
           return;
         }
 
         if (res.status === 304) {
+          markTabLoaded(currentTab);
           setIsLoading(false);
           return;
         }
 
         if (res.ok) {
           const { data: json } = await safeParseJson(res);
+          if (seq !== loadSeqRef.current || controller.signal.aborted) return;
           if (json) {
             const items = currentTab === "tv" ? json.shows || [] : json.items || [];
             const newEtag = res.headers.get("etag");
@@ -194,13 +331,18 @@ export function FileBrowser({
           }
         }
       } catch (e) {
+        if (e instanceof DOMException && e.name === "AbortError") return;
+        if (seq !== loadSeqRef.current) return;
         console.error("Library load error:", e);
         toast.error("Failed to load library content");
       } finally {
-        setIsLoading(false);
+        if (seq === loadSeqRef.current) {
+          markTabLoaded(currentTab);
+          setIsLoading(false);
+        }
       }
     },
-    [userId, activeTab, applyTabItems]
+    [userId, activeTab, applyTabItems, markTabLoaded]
   );
 
   useEffect(() => {
@@ -211,14 +353,18 @@ export function FileBrowser({
     });
     return () => {
       cancelled = true;
+      loadAbortRef.current?.abort();
     };
   }, [isInitialized, loadLibrary]);
 
   useEffect(() => {
     if (!isInitialized) return;
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        loadLibrary();
+      if (
+        document.visibilityState === "visible" &&
+        Date.now() - lastLoadAtRef.current >= VISIBILITY_RELOAD_MIN_INTERVAL_MS
+      ) {
+        void loadLibrary();
       }
     };
     document.addEventListener("visibilitychange", handleVisibilityChange);
@@ -259,7 +405,7 @@ export function FileBrowser({
         return;
       }
 
-      if (selectedShowId != null) {
+      if (selectedShowId != null || selectedMovieId != null) {
         if (e.key === "Tab" || (e.ctrlKey && (e.key === "1" || e.key === "2"))) {
           return;
         }
@@ -269,6 +415,7 @@ export function FileBrowser({
         e.preventDefault();
         setActiveTab(activeTabRef.current === "movies" ? "tv" : "movies");
         setSelectedShowId(null);
+        setSelectedMovieId(null);
         return;
       }
 
@@ -277,6 +424,7 @@ export function FileBrowser({
         if (e.key === "1") setActiveTab("movies");
         if (e.key === "2") setActiveTab("tv");
         setSelectedShowId(null);
+        setSelectedMovieId(null);
         return;
       }
 
@@ -344,35 +492,100 @@ export function FileBrowser({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [selectedShowId, setActiveTab, setSelectedShowId, setSearchQuery]);
+  }, [selectedShowId, selectedMovieId, setActiveTab, setSelectedShowId, setSearchQuery]);
+
+  useEffect(() => {
+    if (!dynamicBannerColors || !showBanner || !activeBannerItem) {
+      document.documentElement.classList.remove("dynamic-banner-theme");
+      applyThemeColors(getStoredCustomThemeColors());
+      return;
+    }
+
+    const sourceUrl = activeBannerItem.backdropUrl || activeBannerItem.posterUrl;
+    if (!sourceUrl) {
+      document.documentElement.classList.remove("dynamic-banner-theme");
+      applyThemeColors(getStoredCustomThemeColors());
+      return;
+    }
+
+    let cancelled = false;
+    document.documentElement.classList.add("dynamic-banner-theme");
+
+    extractBannerThemeColors(sourceUrl).then((palette) => {
+      if (cancelled) return;
+      if (palette) {
+        applyThemeColors(palette);
+      } else {
+        applyThemeColors(getStoredCustomThemeColors());
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [dynamicBannerColors, showBanner, activeBannerItem]);
+
+  useEffect(() => {
+    return () => {
+      document.documentElement.classList.remove("dynamic-banner-theme");
+      applyThemeColors(getStoredCustomThemeColors());
+    };
+  }, []);
+
+  const isMoviesLoading =
+    !isInitialized || !loadedTabs.movies || (isLoading && movies.length === 0);
+  const isTvLoading =
+    !isInitialized || !loadedTabs.tv || (isLoading && tvShows.length === 0);
+  const activeBannerLoading =
+    activeTab === "movies" ? isMoviesLoading : isTvLoading;
+  const activeBannerItems = bannerByTab[activeTab];
 
   return (
     <div
-      className="flex-1 overflow-y-auto scroll-pt-20 px-4 md:px-6 pb-6 pt-[84px]"
+      className="flex-1 overflow-y-auto scroll-pt-20 pb-6"
       ref={scrollRef}
       onScroll={handleScroll}
     >
-      <div className="mb-4 empty:hidden">
-        <ContinueWatchingRow playerProtocol={playerProtocol} />
-      </div>
-
-      {activeTab === "movies" ? (
-        <MoviesGrid
-          movies={movies}
-          isLoading={isLoading}
-          searchQuery={deferredSearchQuery}
-          playerProtocol={playerProtocol}
-        />
-      ) : (
-        <TvShowsGrid
-          shows={tvShows}
-          isLoading={isLoading}
-          searchQuery={deferredSearchQuery}
-          playerProtocol={playerProtocol}
-          selectedShowId={selectedShowId}
-          onSelectShow={handleSelectShow}
+      {showBanner && (
+        <HeroBanner
+          key={activeTab}
+          items={activeBannerItems}
+          isLoading={activeBannerLoading}
+          paused={selectedMovieId != null || selectedShowId != null}
+          preloadColors={dynamicBannerColors}
+          onActiveItemChange={handleActiveBannerChange}
+          onSelect={handleSelectBannerItem}
         />
       )}
+
+      <div
+        ref={contentStartRef}
+        className={showBanner ? "px-4 md:px-6 pt-5" : "px-4 md:px-6 pt-[84px]"}
+      >
+        <div className="mb-4 empty:hidden">
+          <ContinueWatchingRow playerProtocol={playerProtocol} />
+        </div>
+
+        {activeTab === "movies" ? (
+          <MoviesGrid
+            movies={movies}
+            isLoading={isMoviesLoading}
+            searchQuery={deferredSearchQuery}
+            playerProtocol={playerProtocol}
+            selectedMovieId={selectedMovieId}
+            onSelectMovie={handleSelectMovie}
+          />
+        ) : (
+          <TvShowsGrid
+            shows={tvShows}
+            isLoading={isTvLoading}
+            searchQuery={deferredSearchQuery}
+            playerProtocol={playerProtocol}
+            selectedShowId={selectedShowId}
+            onSelectShow={handleSelectShow}
+          />
+        )}
+      </div>
     </div>
   );
 }

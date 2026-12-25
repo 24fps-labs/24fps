@@ -1,17 +1,17 @@
 import { redirect } from "next/navigation";
-import { getAuthenticatedUser } from "@/lib/api-auth";
-import { getSession } from "@/lib/session";
+import { getAuthenticatedUserWithSession } from "@/lib/api-auth";
+import { formatDaemonKey } from "@/lib/crypto";
 import { TopNavbar } from "@/components/top-navbar";
 import { SettingsClient } from "@/components/settings-client";
 
 export default async function SettingsPage() {
-  const user = await getAuthenticatedUser();
+  const { session, user } = await getAuthenticatedUserWithSession();
   if (!user || user.status !== "active") {
     redirect("/login");
   }
 
-  const session = await getSession();
   const initialPlayerProtocol = user.preferredPlayer || session.playerProtocol || "vlc";
+  const daemonKey = formatDaemonKey(user.id, user.sessionVersion);
 
   return (
     <div className="min-h-screen flex flex-col bg-background">
@@ -20,6 +20,7 @@ export default async function SettingsPage() {
         <SettingsClient
           initialUsername={user.username}
           initialPlayerProtocol={initialPlayerProtocol}
+          daemonKey={daemonKey}
         />
       </main>
     </div>

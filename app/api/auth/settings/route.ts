@@ -3,10 +3,17 @@ import { z } from "zod";
 import { getSession } from "@/lib/session";
 import { requireActiveUser } from "@/lib/api-auth";
 import { updateUserPreferredPlayer } from "@/lib/db";
+import { formatDaemonKey } from "@/lib/crypto";
+import { PLAYERS } from "@/lib/constants";
 import { createRouteLogger } from "@/lib/logger";
 
+const VALID_PLAYER_IDS = new Set(PLAYERS.map((p) => p.id));
+
 const updateSchema = z.object({
-  playerProtocol: z.string().min(1),
+  playerProtocol: z
+    .string()
+    .trim()
+    .refine((id) => VALID_PLAYER_IDS.has(id), "Unsupported player protocol"),
 });
 
 export async function GET(request?: Request) {
@@ -18,9 +25,10 @@ export async function GET(request?: Request) {
 
     const session = await getSession();
     const playerProtocol = user.preferredPlayer || session.playerProtocol || "vlc";
+    const daemonKey = formatDaemonKey(user.id, user.sessionVersion);
     log.debug({ userId: user.id, playerProtocol, status: 200 }, "Fetched user settings");
 
-    return NextResponse.json({ playerProtocol });
+    return NextResponse.json({ playerProtocol, daemonKey });
   } catch (error) {
     log.error({ err: error, status: 500 }, "Settings fetch failed");
     return NextResponse.json({ error: "Failed to fetch settings" }, { status: 500 });

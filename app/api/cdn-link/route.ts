@@ -3,7 +3,7 @@ import { z } from "zod";
 import { requireActiveUser } from "@/lib/api-auth";
 import { getAccessibleFileForUser } from "@/lib/db";
 import { getValidAccessToken, requestCdnLink } from "@/lib/torbox";
-import { mintPlayToken } from "@/lib/crypto";
+import { deriveDaemonKeyFingerprint, formatDaemonKey } from "@/lib/crypto";
 import { CdnQueueBusyError, enqueueCdnJob, getQueueDepth } from "@/lib/cdn-queue";
 import { createRouteLogger, elapsedMs } from "@/lib/logger";
 import type { CdnLinkSseEvent } from "@/lib/types";
@@ -114,12 +114,10 @@ export async function POST(request: Request) {
         jobSignal,
         userIp
       );
-      const playToken = mintPlayToken({
-        userId: user.id,
-        sessionVersion: user.sessionVersion,
-        fileId: accessibleFile.fileId,
-      });
-      return { url: cdnUrl, playToken };
+      const daemonKeyId = deriveDaemonKeyFingerprint(
+        formatDaemonKey(user.id, user.sessionVersion)
+      );
+      return { url: cdnUrl, daemonKeyId };
     };
 
     if (wantsSse) {
@@ -167,7 +165,7 @@ export async function POST(request: Request) {
                 { status: 200, durationMs: elapsedMs(startedAt) },
                 "Minted CDN link"
               );
-              send({ type: "ready", url: result.url, playToken: result.playToken });
+              send({ type: "ready", url: result.url, daemonKeyId: result.daemonKeyId });
               closeStream();
             })
             .catch((err) => {
@@ -219,7 +217,7 @@ export async function POST(request: Request) {
       return NextResponse.json({
         success: true,
         url: result.url,
-        playToken: result.playToken,
+        daemonKeyId: result.daemonKeyId,
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") {

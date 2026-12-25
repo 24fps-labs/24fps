@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   ChevronDown,
   Film,
   Flag,
-  LayoutGrid,
-  List,
+  History,
   Loader2,
   LogOut,
   Palette,
@@ -29,9 +28,14 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { clearLibraryCache } from "@/lib/library-cache";
-import { useFileStore, type LibraryTab } from "@/lib/store";
-import { APP_THEMES } from "@/lib/themes";
+import {
+  addSearchHistoryItem,
+  clearSearchHistory,
+  filterSearchHistory,
+  getSearchHistory,
+  removeSearchHistoryItem,
+} from "@/lib/search-history";
+import { clearPersistedUserData, useFileStore, type LibraryTab } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 interface TopNavbarProps {
@@ -64,6 +68,18 @@ const NAV_SPRING = {
   mass: 0.7,
 };
 
+const NAV_MORPH_SPRING = {
+  type: "spring" as const,
+  stiffness: 165,
+  damping: 26,
+  mass: 1.0,
+};
+
+const NAV_UNIFY_TRANSITION = {
+  ...NAV_MORPH_SPRING,
+  delay: 0.14,
+};
+
 const SEARCH_SPRING = {
   type: "spring" as const,
   stiffness: 360,
@@ -80,56 +96,57 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
     () => false
   );
   const isMobile = useIsMobile();
-  const leftAreaRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-  const [searchTrackWidth, setSearchTrackWidth] = useState(0);
+  const suppressBlurSaveRef = useRef(false);
+  const [headerWidth, setHeaderWidth] = useState(0);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const [searchHistory, setSearchHistory] = useState<string[]>([]);
+  const [typedQuery, setTypedQuery] = useState("");
+  const [activeHistoryIndex, setActiveHistoryIndex] = useState(-1);
 
-  const {
-    activeTab,
-    selectedShowId,
-    isNavScrolled,
-    theme,
-    viewMode,
-    searchQuery,
-    setActiveTab,
-    hydrateActiveTab,
-    setSelectedShowId,
-    setIsNavScrolled,
-    setTheme,
-    hydrateTheme,
-    setViewMode,
-    hydrateViewMode,
-    setSearchQuery,
-  } = useFileStore();
-
-  useEffect(() => {
-    hydrateTheme();
-    hydrateViewMode();
-    if (!initialTab) {
-      hydrateActiveTab();
-    }
-  }, [hydrateTheme, hydrateViewMode, hydrateActiveTab, initialTab]);
+  const activeTab = useFileStore((s) => s.activeTab);
+  const selectedShowId = useFileStore((s) => s.selectedShowId);
+  const isNavScrolled = useFileStore((s) => s.isNavScrolled);
+  const searchQuery = useFileStore((s) => s.searchQuery);
+  const setActiveTab = useFileStore((s) => s.setActiveTab);
+  const hydrateActiveTab = useFileStore((s) => s.hydrateActiveTab);
+  const setSelectedShowId = useFileStore((s) => s.setSelectedShowId);
+  const setIsNavScrolled = useFileStore((s) => s.setIsNavScrolled);
+  const setSearchQuery = useFileStore((s) => s.setSearchQuery);
 
   const isHome = pathname === "/";
 
   useEffect(() => {
-    const el = leftAreaRef.current;
-    if (!el) return;
+    if (!isHome && !initialTab) {
+      hydrateActiveTab();
+    }
+  }, [isHome, hydrateActiveTab, initialTab]);
 
-    const measure = () => {
-      const next = Math.floor(el.getBoundingClientRect().width);
-      setSearchTrackWidth((prev) => (prev === next ? prev : next));
+  useEffect(() => {
+    const headerEl = headerRef.current;
+    if (!headerEl) return;
+
+    const measureHeader = () => {
+      const style = window.getComputedStyle(headerEl);
+      const padX =
+        parseFloat(style.paddingLeft || "0") + parseFloat(style.paddingRight || "0");
+      const next = Math.max(0, Math.floor(headerEl.getBoundingClientRect().width - padX));
+      setHeaderWidth((prev) => (prev === next ? prev : next));
     };
 
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
+    measureHeader();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", measureHeader);
+      return () => window.removeEventListener("resize", measureHeader);
+    }
+    const observer = new ResizeObserver(measureHeader);
+    observer.observe(headerEl);
     return () => observer.disconnect();
-  }, [isMobile, isNavScrolled, mobileSearchOpen]);
+  }, []);
 
   useEffect(() => {
     if (isHome) return;
@@ -152,27 +169,92 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
   const hasQuery = Boolean(searchQuery);
   const mobileSearchExpanded = mobileSearchOpen || searchFocused || hasQuery;
   const desktopSearchExpanded = searchFocused || hasQuery;
-  const showCompactMobileTrigger = isMobile && !mobileSearchExpanded;
-  const showClearButton = hasQuery || (isMobile && mobileSearchExpanded);
-  const searchHeight = scrolled ? 32 : 36;
-  const mobileExpandedWidth = searchTrackWidth > 0 ? searchTrackWidth : 240;
+  const splitMode = isHome && !scrolled;
+  const compactHeight = scrolled && !splitMode;
+  const showProfileName = !splitMode && !scrolled;
+  const splitSearchExpanded = searchFocused || hasQuery || mobileSearchOpen;
+  const showCompactTrigger = splitMode
+    ? !splitSearchExpanded
+    : isMobile && !mobileSearchExpanded;
+  const hideNavForMobileSearch = !splitMode && isMobile && mobileSearchExpanded;
+  const showClearButton = hasQuery || splitSearchExpanded || (isMobile && mobileSearchExpanded);
+  const searchHeight = splitMode ? 32 : compactHeight ? 32 : 36;
+  const outerMaxWidth = splitMode
+    ? headerWidth > 0
+      ? headerWidth
+      : 2400
+    : scrolled || isHome
+      ? headerWidth > 0
+        ? Math.min(680, headerWidth)
+        : 680
+      : headerWidth > 0
+        ? Math.min(1080, headerWidth)
+        : 1080;
+  const mobileExpandedWidth =
+    headerWidth > 0 ? Math.max(120, Math.min(outerMaxWidth, headerWidth) - 82) : 220;
   const desktopTargetWidth = desktopSearchExpanded
     ? scrolled
       ? 320
-      : 380
+      : 360
     : scrolled
       ? 190
       : 220;
+  const desktopAvailable = outerMaxWidth - (showProfileName ? 340 : 260);
   const desktopSearchWidth =
-    searchTrackWidth > 0
-      ? Math.min(desktopTargetWidth, Math.max(120, searchTrackWidth - 180))
+    headerWidth > 0
+      ? Math.min(desktopTargetWidth, Math.max(120, desktopAvailable))
       : desktopTargetWidth;
-  const formWidth = isMobile
-    ? mobileSearchExpanded
-      ? mobileExpandedWidth
-      : searchHeight
-    : desktopSearchWidth;
-  const formRadius = showCompactMobileTrigger ? searchHeight / 2 : 12;
+  const splitExpandedWidth = isMobile
+    ? headerWidth > 0
+      ? Math.min(200, Math.max(96, headerWidth - 250))
+      : 120
+    : headerWidth > 0
+      ? Math.min(260, Math.max(160, headerWidth - 280))
+      : 240;
+  const formWidth = splitMode
+    ? splitSearchExpanded
+      ? splitExpandedWidth
+      : 32
+    : showCompactTrigger
+      ? searchHeight
+      : isMobile
+        ? mobileExpandedWidth
+        : desktopSearchWidth;
+  const formRadius = showCompactTrigger ? (splitMode ? 12 : searchHeight / 2) : 12;
+
+  const filteredHistory = useMemo(
+    () => filterSearchHistory(searchHistory, typedQuery),
+    [searchHistory, typedQuery]
+  );
+  const isHistoryOpen = searchFocused && filteredHistory.length > 0;
+
+  const commitHistoryQuery = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    setSearchHistory(addSearchHistoryItem(trimmed));
+  };
+
+  const renderHighlightedHistory = (item: string) => {
+    const q = typedQuery.trim();
+    if (!q) {
+      return <span className="truncate font-medium text-foreground">{item}</span>;
+    }
+    const lowerItem = item.toLowerCase();
+    const matchIndex = lowerItem.indexOf(q.toLowerCase());
+    if (matchIndex === -1) {
+      return <span className="truncate font-medium text-foreground">{item}</span>;
+    }
+    const before = item.slice(0, matchIndex);
+    const match = item.slice(matchIndex, matchIndex + q.length);
+    const after = item.slice(matchIndex + q.length);
+    return (
+      <span className="truncate text-foreground">
+        {before && <span className="font-semibold">{before}</span>}
+        <span className="font-normal text-muted-foreground">{match}</span>
+        {after && <span className="font-semibold">{after}</span>}
+      </span>
+    );
+  };
 
   const handleSelectTab = (tab: LibraryTab) => {
     setActiveTab(tab);
@@ -189,31 +271,135 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
       return;
     }
     setSearchQuery("");
+    setTypedQuery("");
+    setActiveHistoryIndex(-1);
   };
 
   const handleSearchChange = (value: string) => {
+    setTypedQuery(value);
+    setActiveHistoryIndex(-1);
     setSearchQuery(value);
     if (isHome && value.trim() !== "" && selectedShowId != null) {
       setSelectedShowId(null);
     }
   };
 
+  const handleInputFocus = () => {
+    suppressBlurSaveRef.current = false;
+    setSearchHistory(getSearchHistory());
+    setTypedQuery(searchQuery);
+    setActiveHistoryIndex(-1);
+    setSearchFocused(true);
+    if (isMobile) setMobileSearchOpen(true);
+  };
+
+  const handleSearchAreaBlur = (e: FocusEvent<HTMLElement>) => {
+    const nextTarget = e.relatedTarget as Node | null;
+    if (nextTarget && searchContainerRef.current?.contains(nextTarget)) {
+      return;
+    }
+    if (!suppressBlurSaveRef.current && searchQuery.trim().length >= 2) {
+      commitHistoryQuery(searchQuery);
+    }
+    suppressBlurSaveRef.current = false;
+    setSearchFocused(false);
+    setActiveHistoryIndex(-1);
+    if (isMobile && !searchQuery) {
+      setMobileSearchOpen(false);
+    }
+  };
+
+  const handleSelectHistoryItem = (item: string) => {
+    suppressBlurSaveRef.current = true;
+    setSearchQuery(item);
+    setTypedQuery(item);
+    setSearchHistory(addSearchHistoryItem(item));
+    setActiveHistoryIndex(-1);
+    setSearchFocused(false);
+    setMobileSearchOpen(false);
+    if (isHome) {
+      if (selectedShowId != null) setSelectedShowId(null);
+      inputRef.current?.blur();
+      return;
+    }
+    inputRef.current?.blur();
+    const params = new URLSearchParams({ tab: displayedTab, q: item });
+    router.push(`/?${params.toString()}`);
+  };
+
+  const handleRemoveHistoryItem = (item: string) => {
+    const next = removeSearchHistoryItem(item);
+    setSearchHistory(next);
+    const nextFiltered = filterSearchHistory(next, typedQuery);
+    setActiveHistoryIndex((prev) =>
+      nextFiltered.length === 0 ? -1 : Math.min(prev, nextFiltered.length - 1)
+    );
+  };
+
+  const handleClearAllHistory = () => {
+    clearSearchHistory();
+    setSearchHistory([]);
+    setActiveHistoryIndex(-1);
+  };
+
+  const handleSearchKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!isHistoryOpen) return;
+      e.preventDefault();
+      const count = filteredHistory.length;
+      const nextIndex =
+        e.key === "ArrowDown"
+          ? activeHistoryIndex < count - 1
+            ? activeHistoryIndex + 1
+            : -1
+          : activeHistoryIndex > -1
+            ? activeHistoryIndex - 1
+            : count - 1;
+      setActiveHistoryIndex(nextIndex);
+      const nextValue = nextIndex === -1 ? typedQuery : filteredHistory[nextIndex];
+      setSearchQuery(nextValue);
+      if (isHome && nextValue.trim() !== "" && selectedShowId != null) {
+        setSelectedShowId(null);
+      }
+      return;
+    }
+
+    if (e.key === "Escape") {
+      if (isHistoryOpen && activeHistoryIndex !== -1) {
+        e.preventDefault();
+        setActiveHistoryIndex(-1);
+        setSearchQuery(typedQuery);
+        return;
+      }
+      handleClearOrCloseSearch();
+    }
+  };
+
   const handleSearchSubmit = (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    const trimmed = searchQuery.trim();
+    suppressBlurSaveRef.current = true;
+    if (trimmed) {
+      setSearchHistory(addSearchHistoryItem(trimmed));
+      setTypedQuery(trimmed);
+    }
+    setActiveHistoryIndex(-1);
+    setSearchFocused(false);
+    setMobileSearchOpen(false);
+    inputRef.current?.blur();
     if (!isHome) {
-      const trimmed = searchQuery.trim();
       const params = new URLSearchParams({ tab: displayedTab });
       if (trimmed) params.set("q", trimmed);
       router.push(`/?${params.toString()}`);
     }
   };
 
-  const handleOpenMobileSearch = () => {
-    const el = leftAreaRef.current;
-    if (el) {
-      setSearchTrackWidth(Math.floor(el.getBoundingClientRect().width));
-    }
-    setMobileSearchOpen(true);
+  const handleOpenSearch = () => {
+    suppressBlurSaveRef.current = false;
+    setSearchHistory(getSearchHistory());
+    setTypedQuery(searchQuery);
+    setActiveHistoryIndex(-1);
+    if (isMobile) setMobileSearchOpen(true);
     setSearchFocused(true);
     requestAnimationFrame(() => {
       inputRef.current?.focus();
@@ -221,7 +407,10 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
   };
 
   const handleClearOrCloseSearch = () => {
+    suppressBlurSaveRef.current = true;
     setSearchQuery("");
+    setTypedQuery("");
+    setActiveHistoryIndex(-1);
     setMobileSearchOpen(false);
     setSearchFocused(false);
     inputRef.current?.blur();
@@ -230,8 +419,10 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      await clearLibraryCache();
-      useFileStore.getState().clearCache();
+      await clearPersistedUserData();
+      setSearchHistory([]);
+      setTypedQuery("");
+      setActiveHistoryIndex(-1);
 
       await fetch("/api/auth/logout", { method: "POST" });
       toast.success("Logged out");
@@ -246,7 +437,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
 
   const tabButtonClasses = (tab: LibraryTab) =>
     cn(
-      "relative isolate inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0",
+      "relative isolate inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
       isHome && displayedTab === tab
         ? "text-primary-foreground"
         : "text-muted-foreground hover:text-foreground hover:bg-background/50"
@@ -261,56 +452,70 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
       />
     ) : null;
 
+  const navMorphTransition = splitMode ? NAV_MORPH_SPRING : NAV_UNIFY_TRANSITION;
+  const navSurfaceTransition = splitMode
+    ? "transition-[background-color,box-shadow] duration-500 ease-out"
+    : "transition-[background-color,box-shadow] duration-500 delay-150 ease-out";
+
   return (
     <MotionConfig reducedMotion="user">
-      <header className="pointer-events-none fixed inset-x-0 top-3 z-40 flex justify-center px-3 sm:px-4">
+      <header
+        ref={headerRef}
+        className="pointer-events-none fixed inset-x-0 top-3 z-40 flex justify-center px-4 md:px-6"
+      >
         <motion.div
           initial={false}
           animate={{
-            y: scrolled ? -4 : 0,
-            maxWidth: scrolled ? 680 : 1080,
-            paddingTop: scrolled ? 4 : 6,
-            paddingBottom: scrolled ? 4 : 6,
-            paddingLeft: scrolled ? 6 : 8,
-            paddingRight: scrolled ? 6 : 8,
-            gap: scrolled ? 6 : 12,
+            y: compactHeight ? -4 : 0,
+            maxWidth: outerMaxWidth,
+            paddingTop: splitMode ? 0 : compactHeight ? 4 : 6,
+            paddingBottom: splitMode ? 0 : compactHeight ? 4 : 6,
+            paddingLeft: splitMode ? 0 : compactHeight ? 6 : 8,
+            paddingRight: splitMode ? 0 : compactHeight ? 6 : 8,
+            gap: splitMode ? 12 : compactHeight ? 6 : 12,
           }}
-          transition={NAV_SPRING}
+          transition={navMorphTransition}
           className={cn(
-            "pointer-events-auto flex w-full items-center justify-between rounded-2xl border-0 bg-[var(--menu-surface)] backdrop-blur-2xl transition-shadow duration-300",
-            scrolled
-              ? "[box-shadow:var(--nav-shadow-scrolled)]"
-              : "[box-shadow:var(--nav-shadow-idle)]"
+            "relative flex w-full items-center justify-between rounded-2xl border-0",
+            navSurfaceTransition,
+            splitMode
+              ? "pointer-events-none bg-transparent shadow-none"
+              : cn(
+                  "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-2xl",
+                  compactHeight
+                    ? "[box-shadow:var(--nav-shadow-scrolled)]"
+                    : "[box-shadow:var(--nav-shadow-idle)]"
+                )
           )}
         >
-          <div
-            ref={leftAreaRef}
-            className="relative flex flex-1 items-center justify-between gap-2 sm:gap-3 min-w-0"
+          <motion.nav
+            initial={false}
+            animate={
+              hideNavForMobileSearch
+                ? { opacity: 0, x: -10, scale: 0.95, padding: compactHeight ? 2 : 3 }
+                : { opacity: 1, x: 0, scale: 1, padding: splitMode ? 5 : compactHeight ? 2 : 3 }
+            }
+            transition={hideNavForMobileSearch ? SEARCH_SPRING : navMorphTransition}
+            aria-hidden={hideNavForMobileSearch ? true : undefined}
+            className={cn(
+              "flex items-center gap-0.5 rounded-2xl shrink-0 whitespace-nowrap",
+              navSurfaceTransition,
+              splitMode
+                ? "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]"
+                : "rounded-xl bg-muted/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)]",
+              hideNavForMobileSearch && "pointer-events-none absolute left-2"
+            )}
+            aria-label="Primary navigation"
           >
-            <motion.nav
-              initial={false}
-              animate={
-                isMobile && mobileSearchExpanded
-                  ? { opacity: 0, x: -10, scale: 0.95, padding: scrolled ? 2 : 3 }
-                  : { opacity: 1, x: 0, scale: 1, padding: scrolled ? 2 : 3 }
-              }
-              transition={SEARCH_SPRING}
-              aria-hidden={isMobile && mobileSearchExpanded ? true : undefined}
-              className={cn(
-                "flex items-center gap-0.5 rounded-xl bg-muted/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)] shrink-0 whitespace-nowrap",
-                isMobile && mobileSearchExpanded && "pointer-events-none"
-              )}
-              aria-label="Primary navigation"
-            >
             {isHome ? (
               <>
                 <motion.button
                   type="button"
                   initial={false}
                   animate={{
-                    height: scrolled ? 28 : 30,
-                    paddingLeft: scrolled ? 10 : 12,
-                    paddingRight: scrolled ? 10 : 12,
+                    height: compactHeight ? 28 : 30,
+                    paddingLeft: compactHeight ? 10 : 12,
+                    paddingRight: compactHeight ? 10 : 12,
                   }}
                   transition={NAV_SPRING}
                   onClick={() => handleSelectTab("movies")}
@@ -318,16 +523,16 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                   aria-pressed={displayedTab === "movies"}
                 >
                   {tabInnerHighlight("movies")}
-                  <Film size={scrolled ? 13 : 14} className="shrink-0" />
+                  <Film size={compactHeight ? 13 : 14} className="shrink-0" />
                   <span>Movies</span>
                 </motion.button>
                 <motion.button
                   type="button"
                   initial={false}
                   animate={{
-                    height: scrolled ? 28 : 30,
-                    paddingLeft: scrolled ? 10 : 12,
-                    paddingRight: scrolled ? 10 : 12,
+                    height: compactHeight ? 28 : 30,
+                    paddingLeft: compactHeight ? 10 : 12,
+                    paddingRight: compactHeight ? 10 : 12,
                   }}
                   transition={NAV_SPRING}
                   onClick={() => handleSelectTab("tv")}
@@ -335,7 +540,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                   aria-pressed={displayedTab === "tv"}
                 >
                   {tabInnerHighlight("tv")}
-                  <Tv size={scrolled ? 13 : 14} className="shrink-0" />
+                  <Tv size={compactHeight ? 13 : 14} className="shrink-0" />
                   <span>Shows</span>
                 </motion.button>
               </>
@@ -343,31 +548,31 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
               <>
                 <motion.div
                   initial={false}
-                  animate={{ height: scrolled ? 28 : 30 }}
+                  animate={{ height: compactHeight ? 28 : 30 }}
                   transition={NAV_SPRING}
                   className="flex"
                 >
                   <Link
                     href="/?tab=movies"
                     onClick={() => handleSelectTab("movies")}
-                    className={cn(tabButtonClasses("movies"), "h-full", scrolled ? "px-2.5" : "px-3")}
+                    className={cn(tabButtonClasses("movies"), "h-full", compactHeight ? "px-2.5" : "px-3")}
                   >
-                    <Film size={scrolled ? 13 : 14} className="shrink-0" />
+                    <Film size={compactHeight ? 13 : 14} className="shrink-0" />
                     <span>Movies</span>
                   </Link>
                 </motion.div>
                 <motion.div
                   initial={false}
-                  animate={{ height: scrolled ? 28 : 30 }}
+                  animate={{ height: compactHeight ? 28 : 30 }}
                   transition={NAV_SPRING}
                   className="flex"
                 >
                   <Link
                     href="/?tab=tv"
                     onClick={() => handleSelectTab("tv")}
-                    className={cn(tabButtonClasses("tv"), "h-full", scrolled ? "px-2.5" : "px-3")}
+                    className={cn(tabButtonClasses("tv"), "h-full", compactHeight ? "px-2.5" : "px-3")}
                   >
-                    <Tv size={scrolled ? 13 : 14} className="shrink-0" />
+                    <Tv size={compactHeight ? 13 : 14} className="shrink-0" />
                     <span>Shows</span>
                   </Link>
                 </motion.div>
@@ -375,149 +580,275 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
             )}
           </motion.nav>
 
-            <motion.form
-              onSubmit={handleSearchSubmit}
-              initial={false}
-              animate={{
-                width: formWidth,
-                height: searchHeight,
-                borderRadius: formRadius,
-              }}
-              transition={SEARCH_SPRING}
-              className={cn(
-                "flex items-center min-w-0 shrink-0 overflow-hidden transition-colors",
-                isMobile
-                  ? "absolute right-0 top-1/2 -translate-y-1/2 z-10 origin-right"
-                  : "relative",
-                showCompactMobileTrigger
-                  ? "border border-border/50 bg-muted/60 hover:bg-muted/80"
-                  : "border border-transparent bg-muted/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)] focus-within:ring-1 focus-within:ring-primary/50",
-                !mounted &&
-                  !hasQuery &&
-                  "max-sm:absolute max-sm:right-0 max-sm:top-1/2 max-sm:-translate-y-1/2 max-sm:w-9! max-sm:rounded-full!"
-              )}
-              role="search"
+          <motion.div
+            initial={false}
+            animate={{
+              padding: splitMode ? 4 : 0,
+              gap: splitMode ? 6 : 8,
+            }}
+            transition={navMorphTransition}
+            className={cn(
+              "flex items-center justify-end shrink-0 rounded-2xl",
+              hideNavForMobileSearch && "flex-1",
+              navSurfaceTransition,
+              splitMode
+                ? "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]"
+                : "bg-transparent shadow-none"
+            )}
+          >
+            <div
+              ref={searchContainerRef}
+              onBlur={handleSearchAreaBlur}
+              className="relative shrink-0"
             >
-              <motion.span
+              <motion.form
+                onSubmit={handleSearchSubmit}
                 initial={false}
                 animate={{
-                  left: showCompactMobileTrigger ? (scrolled ? 9 : 10) : 12,
+                  width: formWidth,
+                  height: searchHeight,
+                  borderRadius: formRadius,
                 }}
                 transition={SEARCH_SPRING}
                 className={cn(
-                  "pointer-events-none absolute top-1/2 -translate-y-1/2 z-10",
-                  showCompactMobileTrigger ? "text-foreground" : "text-muted-foreground"
+                  "relative flex items-center min-w-0 shrink-0 overflow-hidden transition-colors",
+                  splitMode
+                    ? splitSearchExpanded
+                      ? "border border-transparent bg-muted/70 shadow-[inset_0_1px_2px_rgba(0,0,0,0.12)] focus-within:ring-1 focus-within:ring-ring/70"
+                      : "border-0 bg-transparent hover:bg-background/50"
+                    : showCompactTrigger
+                      ? "border border-border/50 bg-muted/60 hover:bg-muted/80"
+                      : "border border-transparent bg-muted/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)] focus-within:ring-1 focus-within:ring-ring/70",
+                  !mounted && !hasQuery && "max-sm:w-9! max-sm:rounded-full!"
                 )}
+                role="search"
               >
-                <Search size={scrolled ? 14 : showCompactMobileTrigger ? 16 : 15} />
-              </motion.span>
-
-              <motion.div
-                initial={false}
-                animate={{
-                  opacity: showCompactMobileTrigger ? 0 : 1,
-                }}
-                transition={{ duration: 0.16, ease: "easeOut" }}
-                className={cn(
-                  "h-full w-full min-w-0",
-                  !mounted && !hasQuery && "max-sm:opacity-0"
-                )}
-              >
-                <Input
-                  ref={inputRef}
-                  id="global-search-input"
-                  placeholder={
-                    isHome
-                      ? displayedTab === "movies"
-                        ? "Search movies..."
-                        : "Search shows..."
-                      : "Search library..."
-                  }
-                  value={searchQuery}
-                  onFocus={() => {
-                    setSearchFocused(true);
-                    if (isMobile) setMobileSearchOpen(true);
+                <motion.span
+                  initial={false}
+                  animate={{
+                    left: splitMode
+                      ? splitSearchExpanded
+                        ? 10
+                        : 8
+                      : showCompactTrigger
+                        ? compactHeight
+                          ? 9
+                          : 10
+                        : 12,
                   }}
-                  onBlur={() => {
-                    setSearchFocused(false);
-                    if (isMobile && !searchQuery) {
-                      setMobileSearchOpen(false);
-                    }
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      handleClearOrCloseSearch();
-                    }
-                  }}
-                  onChange={(e) => handleSearchChange(e.target.value)}
-                  tabIndex={showCompactMobileTrigger ? -1 : 0}
+                  transition={SEARCH_SPRING}
                   className={cn(
-                    "h-full w-full border-0 bg-transparent pl-9 pr-8 text-xs shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
-                    showCompactMobileTrigger && "pointer-events-none"
+                    "pointer-events-none absolute top-1/2 -translate-y-1/2 z-10",
+                    splitMode
+                      ? splitSearchExpanded
+                        ? "text-muted-foreground"
+                        : "text-foreground/90"
+                      : showCompactTrigger
+                        ? "text-foreground"
+                        : "text-muted-foreground"
                   )}
-                />
-              </motion.div>
+                >
+                  <Search size={compactHeight ? 14 : splitMode ? 15 : showCompactTrigger ? 16 : 15} />
+                </motion.span>
 
-              {showCompactMobileTrigger && (
-                <button
-                  type="button"
-                  onClick={handleOpenMobileSearch}
-                  aria-label="Open search"
-                  className="absolute inset-0 z-20 cursor-pointer focus:outline-none focus-visible:ring-0"
-                />
-              )}
+                <motion.div
+                  initial={false}
+                  animate={{ opacity: showCompactTrigger ? 0 : 1 }}
+                  transition={{ duration: 0.16, ease: "easeOut" }}
+                  className={cn(
+                    "h-full w-full min-w-0",
+                    !mounted && !hasQuery && "max-sm:opacity-0"
+                  )}
+                >
+                  <Input
+                    ref={inputRef}
+                    id="global-search-input"
+                    role="combobox"
+                    aria-autocomplete="list"
+                    aria-expanded={isHistoryOpen}
+                    aria-controls={isHistoryOpen ? "search-history-listbox" : undefined}
+                    aria-activedescendant={
+                      isHistoryOpen && activeHistoryIndex >= 0
+                        ? `search-history-option-${activeHistoryIndex}`
+                        : undefined
+                    }
+                    autoComplete="off"
+                    placeholder={
+                      isHome
+                        ? displayedTab === "movies"
+                          ? "Search movies..."
+                          : "Search shows..."
+                        : "Search library..."
+                    }
+                    value={searchQuery}
+                    onFocus={handleInputFocus}
+                    onKeyDown={handleSearchKeyDown}
+                    onChange={(e) => handleSearchChange(e.target.value)}
+                    tabIndex={showCompactTrigger ? -1 : 0}
+                    className={cn(
+                      "h-full w-full border-0 bg-transparent text-xs shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
+                      splitMode ? "pl-8 pr-7" : "pl-9 pr-8",
+                      showCompactTrigger && "pointer-events-none"
+                    )}
+                  />
+                </motion.div>
 
-              <AnimatePresence initial={false}>
-                {showClearButton && (
-                  <motion.button
-                    key="search-clear"
+                {showCompactTrigger && (
+                  <button
                     type="button"
-                    initial={{ opacity: 0, scale: 0.7 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.7 }}
-                    transition={{ duration: 0.15, ease: "easeOut" }}
+                    onClick={handleOpenSearch}
+                    aria-label="Open search"
+                    className={cn(
+                      "absolute inset-0 z-20 cursor-pointer focus:outline-none",
+                      splitMode
+                        ? "rounded-xl focus-visible:ring-2 focus-visible:ring-ring"
+                        : "focus-visible:ring-0"
+                    )}
+                  />
+                )}
+
+                <AnimatePresence initial={false}>
+                  {showClearButton && (
+                    <motion.button
+                      key="search-clear"
+                      type="button"
+                      initial={{ opacity: 0, scale: 0.7 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.7 }}
+                      transition={{ duration: 0.15, ease: "easeOut" }}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={handleClearOrCloseSearch}
+                      aria-label={hasQuery ? "Clear search" : "Close search"}
+                      className={cn(
+                        "absolute top-1/2 -translate-y-1/2 z-20 text-muted-foreground hover:text-foreground cursor-pointer",
+                        splitMode ? "right-2" : "right-2.5"
+                      )}
+                    >
+                      <X size={14} />
+                    </motion.button>
+                  )}
+                </AnimatePresence>
+              </motion.form>
+
+              <AnimatePresence>
+                {isHistoryOpen && (
+                  <motion.div
+                    initial={{ opacity: 0, y: -6, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, y: -4, scale: 0.98 }}
+                    transition={{ duration: 0.14, ease: "easeOut" }}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={handleClearOrCloseSearch}
-                    aria-label={hasQuery ? "Clear search" : "Close search"}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="pointer-events-auto absolute right-0 top-full z-50 mt-2 w-[min(calc(100vw-2rem),320px)] sm:w-full sm:min-w-[260px] rounded-xl border-0 bg-[var(--menu-surface)] p-1.5 backdrop-blur-2xl [box-shadow:var(--menu-shadow)]"
                   >
-                    <X size={14} />
-                  </motion.button>
+                    <div className="flex items-center justify-between px-2.5 py-1">
+                      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Recent searches
+                      </span>
+                      {typedQuery.trim() === "" && (
+                        <button
+                          type="button"
+                          onClick={handleClearAllHistory}
+                          className="text-[11px] font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded px-1 cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+
+                    <ul
+                      id="search-history-listbox"
+                      role="listbox"
+                      aria-label="Search history"
+                      className="max-h-[min(320px,50vh)] overflow-y-auto space-y-0.5"
+                    >
+                      {filteredHistory.map((item, idx) => {
+                        const isActive = idx === activeHistoryIndex;
+                        return (
+                          <li
+                            key={item}
+                            id={`search-history-option-${idx}`}
+                            role="option"
+                            aria-selected={isActive}
+                            onMouseEnter={() => setActiveHistoryIndex(idx)}
+                            className={cn(
+                              "group flex items-center gap-1 rounded-lg transition-colors",
+                              isActive ? "bg-foreground/10" : "hover:bg-foreground/8"
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onFocus={() => {
+                                setActiveHistoryIndex(idx);
+                                setSearchQuery(item);
+                                if (isHome && item.trim() !== "" && selectedShowId != null) {
+                                  setSelectedShowId(null);
+                                }
+                              }}
+                              onClick={() => handleSelectHistoryItem(item)}
+                              className="flex min-w-0 flex-1 items-center gap-2.5 px-2.5 py-2 text-left text-xs focus:outline-none cursor-pointer"
+                            >
+                              <History
+                                size={14}
+                                className="shrink-0 text-muted-foreground"
+                              />
+                              {renderHighlightedHistory(item)}
+                            </button>
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.preventDefault()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveHistoryItem(item);
+                              }}
+                              aria-label={`Remove ${item} from search history`}
+                              className="mr-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground opacity-70 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity hover:bg-foreground/10 hover:text-foreground focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring cursor-pointer"
+                            >
+                              <X size={13} />
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </motion.div>
                 )}
               </AnimatePresence>
-            </motion.form>
-          </div>
+            </div>
 
-          <DropdownMenu>
+            <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <motion.button
                   type="button"
                   initial={false}
                   animate={{
-                    height: scrolled ? 32 : 36,
-                    paddingLeft: scrolled ? 4 : 6,
-                    paddingRight: scrolled ? 8 : 10,
+                    height: compactHeight ? 32 : 36,
+                    paddingLeft: compactHeight ? 4 : 6,
+                    paddingRight: compactHeight ? 8 : 10,
                   }}
                   transition={NAV_SPRING}
-                  className="inline-flex items-center rounded-full border border-border/50 bg-muted/60 hover:bg-muted/80 focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 cursor-pointer shrink-0 transition-colors"
+                  className={cn(
+                    "inline-flex items-center rounded-full focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 cursor-pointer shrink-0 transition-colors",
+                    splitMode
+                      ? "border-0 bg-transparent hover:bg-background/40"
+                      : "border border-border/50 bg-muted/60 hover:bg-muted/80"
+                  )}
                   id="user-menu-trigger"
                 >
                   <motion.span
                     initial={false}
                     animate={{
-                      width: scrolled ? 22 : 24,
-                      height: scrolled ? 22 : 24,
+                      width: compactHeight ? 22 : 24,
+                      height: compactHeight ? 22 : 24,
                     }}
                     transition={NAV_SPRING}
-                    className="flex shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-bold uppercase text-primary"
+                    className="flex shrink-0 items-center justify-center rounded-full bg-primary/20 text-xs font-bold uppercase text-foreground"
                   >
                     {initial}
                   </motion.span>
                   <motion.span
                     initial={false}
                     animate={{
-                      width: scrolled ? 0 : "auto",
-                      opacity: scrolled ? 0 : 1,
+                      width: showProfileName ? "auto" : 0,
+                      opacity: showProfileName ? 1 : 0,
                     }}
                     transition={NAV_SPRING}
                     className="hidden sm:inline-flex items-center overflow-hidden whitespace-nowrap"
@@ -550,66 +881,11 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
 
               <DropdownMenuSeparator className="mx-1 my-1.5 bg-foreground/10" />
 
-              <div className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-sm">
-                <span className="flex items-center gap-2 text-popover-foreground">
-                  <Palette size={15} />
-                  <span>Theme</span>
-                </span>
-                <div
-                  className="flex items-center gap-1.5"
-                  role="radiogroup"
-                  aria-label="Theme"
-                >
-                  {APP_THEMES.map((preset) => {
-                    const active = mounted && theme === preset.id;
-                    return (
-                      <button
-                        key={preset.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        title={preset.label}
-                        aria-label={preset.label}
-                        onClick={() => setTheme(preset.id)}
-                        className={cn(
-                          "h-5 w-5 rounded-full transition-transform hover:scale-110 cursor-pointer focus:outline-none",
-                          active
-                            ? "ring-2 ring-foreground/85 ring-offset-1 ring-offset-[var(--menu-surface)] scale-105"
-                            : "ring-1 ring-white/20"
-                        )}
-                        style={{
-                          background: `linear-gradient(135deg, ${preset.bg} 55%, ${preset.accent} 55%)`,
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              </div>
-
-              <DropdownMenuItem
-                id="view-toggle"
-                onSelect={(e) => {
-                  e.preventDefault();
-                  setViewMode(viewMode === "grid" ? "list" : "grid");
-                }}
-                className="cursor-pointer justify-between rounded-lg px-2.5 py-2 focus:bg-foreground/8"
-              >
-                <span className="flex items-center gap-2">
-                  {viewMode === "grid" ? <LayoutGrid size={15} /> : <List size={15} />}
-                  <span>View</span>
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  {viewMode === "grid" ? "Grid" : "List"}
-                </span>
-              </DropdownMenuItem>
-
-              <DropdownMenuSeparator className="mx-1 my-1.5 bg-foreground/10" />
-
               <DropdownMenuItem
                 asChild
                 className={cn(
                   "cursor-pointer rounded-lg px-2.5 py-2 focus:bg-foreground/8",
-                  pathname === "/requests" && "bg-primary/10 text-primary focus:bg-primary/15 focus:text-primary"
+                  pathname === "/requests" && "bg-primary/10 text-foreground focus:bg-primary/15 focus:text-foreground"
                 )}
               >
                 <Link href="/requests">
@@ -622,7 +898,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                 asChild
                 className={cn(
                   "cursor-pointer rounded-lg px-2.5 py-2 focus:bg-foreground/8",
-                  pathname === "/issues" && "bg-primary/10 text-primary focus:bg-primary/15 focus:text-primary"
+                  pathname === "/issues" && "bg-primary/10 text-foreground focus:bg-primary/15 focus:text-foreground"
                 )}
               >
                 <Link href="/issues">
@@ -635,7 +911,20 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                 asChild
                 className={cn(
                   "cursor-pointer rounded-lg px-2.5 py-2 focus:bg-foreground/8",
-                  pathname === "/settings" && "bg-primary/10 text-primary focus:bg-primary/15 focus:text-primary"
+                  pathname === "/appearance" && "bg-primary/10 text-foreground focus:bg-primary/15 focus:text-foreground"
+                )}
+              >
+                <Link href="/appearance">
+                  <Palette size={15} />
+                  <span>Appearance</span>
+                </Link>
+              </DropdownMenuItem>
+
+              <DropdownMenuItem
+                asChild
+                className={cn(
+                  "cursor-pointer rounded-lg px-2.5 py-2 focus:bg-foreground/8",
+                  pathname === "/settings" && "bg-primary/10 text-foreground focus:bg-primary/15 focus:text-foreground"
                 )}
               >
                 <Link href="/settings">
@@ -661,6 +950,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          </motion.div>
       </motion.div>
       </header>
     </MotionConfig>

@@ -34,6 +34,8 @@ const REDACT_PATHS = [
   "token",
   "playToken",
   "play_token",
+  "daemonKey",
+  "daemon_key",
   "accessToken",
   "access_token",
   "refreshToken",
@@ -67,6 +69,8 @@ const REDACT_PATHS = [
   "*.token",
   "*.playToken",
   "*.play_token",
+  "*.daemonKey",
+  "*.daemon_key",
   "*.accessToken",
   "*.access_token",
   "*.refreshToken",
@@ -98,7 +102,7 @@ const REDACT_PATHS = [
 ];
 
 const SENSITIVE_KEY_PATTERN =
-  /^(password|passwordhash|password_hash|torboxpassword|torbox_password|newpassword|currentpassword|secret|sessionsecret|session_secret|apikey|api_key|tbsbanonkey|tb_sb_anon_key|database_url|connectionstring|token|playtoken|play_token|accesstoken|access_token|refreshtoken|refresh_token|anonkey|invitekey|invite_key|invitecode|invite_code|authorization|cookie|set-cookie|url|cdnurl|cdn_url|downloadurl|download_url|torboxemail|torbox_email)$/i;
+  /^(password|passwordhash|password_hash|torboxpassword|torbox_password|newpassword|currentpassword|secret|sessionsecret|session_secret|apikey|api_key|tbsbanonkey|tb_sb_anon_key|database_url|connectionstring|token|playtoken|play_token|daemonkey|daemon_key|accesstoken|access_token|refreshtoken|refresh_token|anonkey|invitekey|invite_key|invitecode|invite_code|authorization|cookie|set-cookie|url|cdnurl|cdn_url|downloadurl|download_url|torboxemail|torbox_email)$/i;
 
 const STRIPPED_ERROR_KEYS = new Set([
   "config",
@@ -129,6 +133,7 @@ export function scrubSensitiveString(input: string): string {
     "REDACTED_JWT"
   );
   out = out.replace(/\b[A-Za-z0-9_-]{16,}\.[0-9a-fA-F]{64}\b/g, "REDACTED_TOKEN");
+  out = out.replace(/\b[1-9]\d*:[0-9a-fA-F]{64}\b/g, "REDACTED_DAEMON_KEY");
   out = out.replace(
     /\b[0-9a-fA-F]{24}:[0-9a-fA-F]{32}:[0-9a-fA-F]{2,}\b/g,
     "REDACTED_CIPHERTEXT"
@@ -174,7 +179,7 @@ export function scrubSensitiveString(input: string): string {
   );
 
   out = out.replace(
-    /\b(password|secret|access_token|refresh_token|play_token|api_key|apikey|invite_key|session_secret|torbox_password)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
+    /\b(password|secret|access_token|refresh_token|play_token|daemon_key|daemonkey|api_key|apikey|invite_key|session_secret|torbox_password)\s*[:=]\s*("[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
     "$1=REDACTED"
   );
 

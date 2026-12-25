@@ -1,34 +1,5 @@
 import type { PlayerConfig } from "./types";
 
-export const VIDEO_EXTENSIONS = new Set([
-  "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm", "m4v",
-  "mpg", "mpeg", "ts", "vob", "3gp", "ogv",
-]);
-
-export const EXCLUDED_EXTENSIONS = new Set([
-  "m2ts", "bin",
-]);
-
-export const AUDIO_EXTENSIONS = new Set([
-  "mp3", "flac", "aac", "ogg", "wav", "wma", "m4a", "opus", "alac",
-]);
-
-export const ARCHIVE_EXTENSIONS = new Set([
-  "zip", "rar", "7z", "tar", "gz", "bz2", "xz",
-]);
-
-export const SUBTITLE_EXTENSIONS = new Set([
-  "srt", "sub", "ass", "ssa", "vtt",
-]);
-
-export const IMAGE_EXTENSIONS = new Set([
-  "jpg", "jpeg", "png", "gif", "bmp", "webp", "svg", "ico", "tiff",
-]);
-
-export const DOCUMENT_EXTENSIONS = new Set([
-  "pdf", "doc", "docx", "txt", "rtf", "odt", "xls", "xlsx", "ppt", "pptx",
-]);
-
 export const PLAYERS: PlayerConfig[] = [
   {
     id: "vlc",
@@ -67,11 +38,5 @@ export const PLAYERS: PlayerConfig[] = [
     platforms: ["windows", "macos", "linux"],
   },
 ];
-
-export const DEFAULT_PLAYER_PROTOCOL = "mpv";
-
-export const THUMBNAIL_WIDTH = 480;
-export const THUMBNAIL_COUNT = 5;
-export const THUMBNAIL_QUALITY = 2; // ffmpeg -q:v (lower = better, 2 is high quality)
 
 export const LOCAL_DAEMON_PLAYERS = ["mpv", "vlc", "iina"];

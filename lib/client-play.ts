@@ -2,92 +2,77 @@ import { toast } from "sonner";
 import { buildPlayerURL } from "@/lib/players";
 import { LOCAL_DAEMON_PLAYERS } from "@/lib/constants";
 import { requestQueuedCdnLink } from "@/lib/cdn-client";
+import {
+  playViaDaemon,
+  syncplayViaDaemon,
+  toastDaemonPlayResult,
+  toastDaemonSyncplayResult,
+} from "@/lib/daemon";
 import { safeParseJson, cleanErrorMessage } from "@/lib/utils";
 
-/**
- * Shared playback orchestration used across cards, episode views, and Continue Watching.
- * 1. POST /api/cdn-link (SSE queue) → { url, playToken }
- * 2. GET  /api/progress?file_id=... → resume state
- * 3. POST local daemon (/play) or invoke player protocol URI.
- */
+async function fetchResumeStartTime(fileId: number): Promise<string> {
+  try {
+    const query = new URLSearchParams({ file_id: String(fileId) });
+    const res = await fetch(`/api/progress?${query.toString()}`);
+    if (!res.ok) return "00:00";
+    const { data: progress } = await safeParseJson(res);
+    if (!progress) return "00:00";
+    const position = Number(progress.position ?? 0);
+    const duration = progress.duration == null ? null : Number(progress.duration);
+    const completed = Boolean(progress.completed);
+    if (
+      !completed &&
+      position > 0 &&
+      duration != null &&
+      duration > 0 &&
+      position < duration - 10
+    ) {
+      return String(Math.floor(position));
+    }
+  } catch {}
+  return "00:00";
+}
+
+function readCustomPlayerTemplate(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  try {
+    return localStorage.getItem("24fps-custom-template")?.trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function launchPlayback(params: {
   fileId: number;
   playerProtocol: string;
 }): Promise<{ ok: boolean; error?: string }> {
   const { fileId, playerProtocol } = params;
 
-  const { url: cdnUrl, playToken, error } = await requestQueuedCdnLink(fileId);
-  if (!cdnUrl || !playToken) {
+  const [{ url: cdnUrl, daemonKeyId, error }, startTime] = await Promise.all([
+    requestQueuedCdnLink(fileId),
+    fetchResumeStartTime(fileId),
+  ]);
+
+  if (!cdnUrl) {
     const message = error || "Failed to get CDN link";
     toast.error("Playback failed", { description: cleanErrorMessage(message) });
     return { ok: false, error: message };
   }
 
-  let startTime = "00:00";
-  try {
-    const query = new URLSearchParams({ file_id: String(fileId) });
-    const res = await fetch(`/api/progress?${query.toString()}`);
-    if (res.ok) {
-      const { data: progress } = await safeParseJson(res);
-      if (progress) {
-        const position = Number(progress.position ?? 0);
-        const duration = progress.duration == null ? null : Number(progress.duration);
-        const completed = Boolean(progress.completed);
-        if (
-          !completed &&
-          position > 0 &&
-          duration != null &&
-          duration > 0 &&
-          position < duration - 10
-        ) {
-          startTime = String(Math.floor(position));
-        }
-      }
-    }
-  } catch {
-    // ignore — start from the beginning
-  }
-
   if (LOCAL_DAEMON_PLAYERS.includes(playerProtocol)) {
-    try {
-      const daemonRes = await fetch("http://localhost:9070/play", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          player: playerProtocol,
-          url: cdnUrl,
-          startTime,
-          file_id: fileId,
-          token: playToken,
-          reportUrl: `${window.location.origin}/api/progress`,
-        }),
-      });
-
-      const { ok: daemonOk, error: daemonErr } = await safeParseJson(
-        daemonRes,
-        "Daemon returned error status"
-      );
-
-      if (daemonOk) {
-        toast.success(`Launched ${playerProtocol.toUpperCase()} via Local Daemon`, {
-          description: "Stream active",
-        });
-        return { ok: true };
-      }
-      throw new Error(daemonErr || "Daemon returned error status");
-    } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : "";
-      const isConnError = !msg || /fetch|failed to fetch|network|refused/i.test(msg);
-      toast.error("Local daemon connection failed", {
-        description: isConnError
-          ? "Ensure Aemond is running on port 9070 on your machine."
-          : cleanErrorMessage(msg),
-      });
-      return { ok: false, error: "Local daemon connection failed" };
-    }
+    const result = await playViaDaemon({
+      player: playerProtocol,
+      url: cdnUrl,
+      startTime,
+      file_id: fileId,
+      daemon_key_id: daemonKeyId ?? undefined,
+      reportUrl: `${window.location.origin}/api/progress`,
+    });
+    toastDaemonPlayResult(playerProtocol, result, "Stream active");
+    return result.ok ? { ok: true } : { ok: false, error: result.error };
   }
 
-  const playerUrl = buildPlayerURL(playerProtocol, cdnUrl);
+  const playerUrl = buildPlayerURL(playerProtocol, cdnUrl, readCustomPlayerTemplate());
   const link = document.createElement("a");
   link.href = playerUrl;
   link.style.display = "none";
@@ -98,4 +83,56 @@ export async function launchPlayback(params: {
     description: "Stream active",
   });
   return { ok: true };
+}
+
+export async function copyMediaLink(
+  fileId: number,
+  successMessage = "Link copied to clipboard"
+): Promise<void> {
+  const { url: cdnUrl, error } = await requestQueuedCdnLink(fileId);
+  if (!cdnUrl) {
+    toast.error("Failed to copy link", {
+      description: error || "Unable to generate CDN link",
+    });
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(cdnUrl);
+    toast.success(successMessage);
+  } catch (e: unknown) {
+    const msg = e instanceof Error ? e.message : "Clipboard write failed";
+    toast.error("Failed to copy link", { description: cleanErrorMessage(msg) });
+  }
+}
+
+export async function downloadMediaFile(fileId: number): Promise<void> {
+  const { url: cdnUrl, error } = await requestQueuedCdnLink(fileId);
+  if (!cdnUrl) {
+    toast.error("Download failed", {
+      description: error || "Unable to generate CDN link",
+    });
+    return;
+  }
+  window.open(cdnUrl, "_blank", "noopener,noreferrer");
+  toast.success("Download started");
+}
+
+export async function launchSyncplay(
+  fileId: number,
+  playerProtocol: string
+): Promise<void> {
+  if (!LOCAL_DAEMON_PLAYERS.includes(playerProtocol)) return;
+  const { url: cdnUrl, error } = await requestQueuedCdnLink(fileId);
+  if (!cdnUrl) {
+    toast.error("Syncplay launch failed", {
+      description: error || "Unable to generate CDN link",
+    });
+    return;
+  }
+
+  const result = await syncplayViaDaemon({
+    player: playerProtocol,
+    url: cdnUrl,
+  });
+  toastDaemonSyncplayResult(playerProtocol, result);
 }

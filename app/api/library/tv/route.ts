@@ -1,7 +1,7 @@
 import { NextResponse, NextRequest } from "next/server";
 import { requireActiveUser } from "@/lib/api-auth";
 import { getTvShowsForUser } from "@/lib/db";
-import { getLibEtag, validateETag } from "@/lib/library-etag";
+import { getTvLibEtag, validateETag } from "@/lib/library-etag";
 import { createRouteLogger, elapsedMs } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     const { user, errorResponse } = await requireActiveUser();
     if (errorResponse) return errorResponse;
 
-    const etag = await getLibEtag(user.id);
+    const etag = await getTvLibEtag();
     const notModified = validateETag(request, etag);
     if (notModified) {
       log.debug(

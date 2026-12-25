@@ -106,10 +106,7 @@ export async function setCachedData<T = any>(
             const record: CacheRecord<T> = { etag, data };
             store.put(record, key);
 
-            tx.oncomplete = () => {
-                console.log(`[IndexedDB] Stored '${key}' (ETag: ${etag || "none"})`);
-                resolve();
-            };
+            tx.oncomplete = () => resolve();
 
             tx.onerror = () => {
                 console.error(`[IndexedDB] Put error for ${key}:`, tx.error);
@@ -132,10 +129,7 @@ export async function clearLibraryCache(): Promise<void> {
             const store = tx.objectStore(STORE_NAME);
             store.clear();
 
-            tx.oncomplete = () => {
-                console.log("[IndexedDB] Cache cleared");
-                resolve();
-            };
+            tx.oncomplete = () => resolve();
             tx.onerror = () => resolve();
         } catch {
             resolve();

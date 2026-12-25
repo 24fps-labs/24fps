@@ -108,7 +108,6 @@ describe("JSON Parsing & TorBox Error Handling", () => {
     try {
       token = await getValidAccessToken(1);
     } catch {
-      // Offline or missing environment token, gracefully skip live network assertion
       return;
     }
 

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import {
-  Check,
+  ArrowLeft,
   Copy,
   Download,
   FileVideo,
@@ -11,6 +11,7 @@ import {
   Flag,
   HardDrive,
   Layers,
+  Loader2,
   Play,
   Tv,
   Users,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { Button } from "@/components/ui/button";
+import { PluckableBottomSheet } from "@/components/pluckable-bottom-sheet";
 import {
   Tooltip,
   TooltipContent,
@@ -66,6 +68,7 @@ export interface MediaDrawerItem {
 interface MediaDetailDrawerProps {
   item: MediaDrawerItem | null;
   playerProtocol: string;
+  busyAction?: MediaActionType | null;
   onClose: () => void;
   onExecuteAction: (action: MediaActionType, version: MediaDrawerVersion) => void;
 }
@@ -76,33 +79,33 @@ export const ACTION_META: Record<
 > = {
   stream: {
     title: "Select version to stream",
-    iconClass: "text-primary",
-    hoverClass: "hover:border-primary/60 hover:bg-primary/10 focus-visible:border-primary",
+    iconClass: "text-white",
+    hoverClass: "hover:border-white/30 hover:bg-white/10 focus-visible:border-white/60",
     Icon: Play,
   },
   syncplay: {
     title: "Select version for Syncplay",
-    iconClass: "text-amber-400",
-    hoverClass: "hover:border-amber-500/60 hover:bg-amber-500/10 focus-visible:border-amber-500",
+    iconClass: "text-amber-300",
+    hoverClass: "hover:border-amber-400/50 hover:bg-amber-500/10 focus-visible:border-amber-400",
     Icon: Users,
   },
   copy: {
     title: "Select version to copy link",
-    iconClass: "text-foreground",
-    hoverClass: "hover:border-border hover:bg-accent/70 focus-visible:border-primary",
+    iconClass: "text-white",
+    hoverClass: "hover:border-white/30 hover:bg-white/10 focus-visible:border-white/60",
     Icon: Copy,
   },
   download: {
     title: "Select version to download",
-    iconClass: "text-emerald-400",
+    iconClass: "text-emerald-300",
     hoverClass:
-      "hover:border-emerald-500/60 hover:bg-emerald-500/10 focus-visible:border-emerald-500",
+      "hover:border-emerald-400/50 hover:bg-emerald-500/10 focus-visible:border-emerald-400",
     Icon: Download,
   },
   report: {
     title: "Select version to report",
     iconClass: "text-amber-300",
-    hoverClass: "hover:border-amber-500/50 hover:bg-amber-500/10 focus-visible:border-amber-500",
+    hoverClass: "hover:border-amber-400/50 hover:bg-amber-500/10 focus-visible:border-amber-400",
     Icon: Flag,
   },
 };
@@ -152,9 +155,7 @@ export function useResolvedBackdrop(
         clientBackdropCache.set(cacheKey, url);
         setFetched({ key: cacheKey, url });
       })
-      .catch(() => {
-        // Keep poster fallback if lookup fails
-      });
+      .catch(() => {});
 
     return () => controller.abort();
   }, [cacheKey, propBackdrop, tmdbId, tmdbType]);
@@ -204,9 +205,18 @@ function getCustomLabel(version: MediaDrawerVersion): string | null {
 const TOOLTIP_CLASS =
   "z-[70] border-0 bg-[var(--menu-surface)] px-2.5 py-1 text-xs font-medium text-foreground backdrop-blur-xl [box-shadow:var(--menu-shadow)]";
 
+const BUSY_LABELS: Record<MediaActionType, string> = {
+  stream: "Launching...",
+  syncplay: "Launching Syncplay...",
+  copy: "Copying link...",
+  download: "Preparing download...",
+  report: "Report Issue",
+};
+
 interface ActionIconRowProps {
   playerProtocol: string;
   disabled?: boolean;
+  busyAction?: MediaActionType | null;
   onAction: (action: MediaActionType) => void;
   className?: string;
 }
@@ -214,10 +224,12 @@ interface ActionIconRowProps {
 export function ActionIconRow({
   playerProtocol,
   disabled = false,
+  busyAction = null,
   onAction,
   className,
 }: ActionIconRowProps) {
   const canSyncplay = LOCAL_DAEMON_PLAYERS.includes(playerProtocol);
+  const isRowDisabled = disabled || Boolean(busyAction);
 
   const secondary3d =
     "border-0 bg-zinc-900/90 shadow-[0_2px_6px_rgba(0,0,0,0.4)] hover:shadow-[0_2px_6px_rgba(0,0,0,0.4)] active:translate-y-px active:shadow-[0_1px_2px_rgba(0,0,0,0.35)] focus-visible:ring-2 focus-visible:ring-white/85 focus-visible:ring-offset-0 transition-all";
@@ -288,29 +300,39 @@ export function ActionIconRow({
   return (
     <TooltipProvider delayDuration={150}>
       <div className={cn("flex flex-wrap items-center gap-2", className)}>
-        {buttons.map(({ action, label, Icon, variant, className: btnClass, iconClassName }) => (
-          <Tooltip key={action}>
-            <TooltipTrigger asChild>
-              <Button
-                size="icon"
-                variant={variant}
-                disabled={disabled}
-                aria-label={label}
-                data-action={action}
-                onClick={() => onAction(action)}
-                className={cn(
-                  "h-10 w-10 rounded-xl cursor-pointer shrink-0 disabled:opacity-45",
-                  btnClass
-                )}
-              >
-                <Icon size={17} className={iconClassName} />
-              </Button>
-            </TooltipTrigger>
-            <TooltipContent sideOffset={8} className={TOOLTIP_CLASS}>
-              {label}
-            </TooltipContent>
-          </Tooltip>
-        ))}
+        {buttons.map(({ action, label, Icon, variant, className: btnClass, iconClassName }) => {
+          const isBusy = busyAction === action;
+          const displayLabel = isBusy ? BUSY_LABELS[action] : label;
+          return (
+            <Tooltip key={action}>
+              <TooltipTrigger asChild>
+                <Button
+                  size="icon"
+                  variant={variant}
+                  disabled={isRowDisabled}
+                  aria-busy={isBusy}
+                  aria-label={displayLabel}
+                  data-action={action}
+                  onClick={() => onAction(action)}
+                  className={cn(
+                    "h-10 w-10 rounded-xl cursor-pointer shrink-0 disabled:opacity-45",
+                    isBusy && "disabled:opacity-90",
+                    btnClass
+                  )}
+                >
+                  {isBusy ? (
+                    <Loader2 size={17} className="animate-spin" />
+                  ) : (
+                    <Icon size={17} className={iconClassName} />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent sideOffset={8} className={TOOLTIP_CLASS}>
+                {displayLabel}
+              </TooltipContent>
+            </Tooltip>
+          );
+        })}
       </div>
     </TooltipProvider>
   );
@@ -322,6 +344,7 @@ interface VersionPickerModalProps {
   subtitle?: string | null;
   versions: MediaDrawerVersion[];
   onClose: () => void;
+  onCloseCard: () => void;
   onSelect: (version: MediaDrawerVersion) => void;
 }
 
@@ -331,6 +354,7 @@ export function VersionPickerModal({
   subtitle,
   versions,
   onClose,
+  onCloseCard,
   onSelect,
 }: VersionPickerModalProps) {
   const modalRef = useRef<HTMLDivElement>(null);
@@ -378,132 +402,125 @@ export function VersionPickerModal({
   return (
     <AnimatePresence>
       {action && activeMeta && (
-        <div
-          key="version-picker-layer"
-          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+        <motion.div
+          key="version-picker-overlay"
+          ref={modalRef}
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 12 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="absolute inset-0 z-20 flex flex-col bg-black/72 backdrop-blur-2xl"
         >
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-black/55 backdrop-blur-sm"
-          />
+          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-5 sm:px-8 pt-6 pb-3.5">
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Back to details"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/90 transition-colors hover:bg-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/85 cursor-pointer"
+              >
+                <ArrowLeft size={16} />
+              </button>
 
-          <motion.div
-            ref={modalRef}
-            initial={{ opacity: 0, scale: 0.95, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-            className="relative z-10 flex w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-white/12 bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--menu-shadow)]"
-          >
-            <div className="flex items-start justify-between gap-3 border-b border-border/60 px-5 py-4">
-              <div className="min-w-0 space-y-1">
+              <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-2">
                   <ActiveIcon
-                    size={16}
+                    size={14}
                     className={cn(
                       "shrink-0",
                       activeMeta.iconClass,
                       action === "stream" && "fill-current"
                     )}
                   />
-                  <h3 className="text-base font-semibold tracking-tight text-foreground">
+                  <h3 className="truncate text-sm sm:text-base font-semibold tracking-tight text-white">
                     {activeMeta.title}
                   </h3>
                 </div>
-                <p className="truncate text-xs text-muted-foreground">
+                <p className="truncate text-xs text-white/65">
                   {subtitle ? `${subtitle} · ` : ""}
                   {title} · {versions.length}{" "}
                   {versions.length === 1 ? "file" : "versions"}
                 </p>
               </div>
-
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close version picker"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary cursor-pointer"
-              >
-                <X size={16} />
-              </button>
             </div>
 
-            <div className="flex max-h-[60vh] flex-col gap-2.5 overflow-y-auto p-4">
-              {versions.map((v) => {
-                const customLabel = getCustomLabel(v);
-                const container = getFileContainer(v);
-                const releaseTags = v.release_tags?.trim() || null;
+            <button
+              type="button"
+              onClick={onCloseCard}
+              aria-label="Close details"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-white/85 transition-colors hover:bg-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/85 cursor-pointer"
+            >
+              <X size={15} />
+            </button>
+          </div>
 
-                return (
-                  <button
-                    key={v.file_id}
-                    data-version-option="true"
-                    type="button"
-                    onClick={() => onSelect(v)}
-                    className={cn(
-                      "group flex w-full flex-col gap-2 rounded-xl border border-border/60 bg-card/85 p-3.5 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      activeMeta.hoverClass
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                        {v.resolution && (
-                          <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary border border-primary/25">
-                            {v.resolution}
-                          </span>
-                        )}
-                        {container && (
-                          <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 font-mono text-[10px] font-semibold text-foreground/85 border border-border/50">
-                            {container}
-                          </span>
-                        )}
-                        {v.completed ? (
-                          <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400">
-                            <Check size={10} />
-                            Watched
-                          </span>
-                        ) : v.percent > 0 ? (
-                          <span className="shrink-0 rounded-md bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary tabular-nums">
-                            {Math.round(v.percent)}%
-                          </span>
-                        ) : null}
-                      </div>
+          <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-5 sm:px-8 py-4">
+            {versions.map((v) => {
+              const customLabel = getCustomLabel(v);
+              const container = getFileContainer(v);
+              const releaseTags = v.release_tags?.trim() || null;
 
-                      <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold tabular-nums text-foreground">
-                        {v.sizeFormatted}
-                      </span>
+              return (
+                <button
+                  key={v.file_id}
+                  data-version-option="true"
+                  type="button"
+                  onClick={() => onSelect(v)}
+                  className={cn(
+                    "group flex w-full flex-col gap-1.5 rounded-xl border border-white/12 bg-black/45 p-3 text-left transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/85",
+                    activeMeta.hoverClass
+                  )}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      {v.resolution && (
+                        <span className="shrink-0 rounded-md bg-white/12 px-1.5 py-0.5 text-[10px] font-semibold text-white border border-white/15">
+                          {v.resolution}
+                        </span>
+                      )}
+                      {container && (
+                        <span className="shrink-0 rounded-md bg-white/8 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-white/85 border border-white/12">
+                          {container}
+                        </span>
+                      )}
+                      {!v.completed && v.percent > 0 && (
+                        <span className="shrink-0 rounded-md bg-white/12 px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums">
+                          {Math.round(v.percent)}%
+                        </span>
+                      )}
                     </div>
 
-                    {customLabel && (
-                      <span className="text-sm font-semibold leading-snug text-foreground">
-                        {customLabel}
-                      </span>
-                    )}
+                    <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold tabular-nums text-white">
+                      {v.sizeFormatted}
+                    </span>
+                  </div>
 
-                    {releaseTags && (
-                      <span className="inline-block w-fit max-w-full rounded-md bg-muted/75 px-2 py-0.5 text-[11px] font-medium leading-relaxed text-muted-foreground border border-border/40 break-words">
-                        {releaseTags}
-                      </span>
-                    )}
+                  {customLabel && (
+                    <span className="text-sm font-semibold leading-snug text-white">
+                      {customLabel}
+                    </span>
+                  )}
 
-                    <div className="flex items-start gap-2 rounded-lg bg-background/55 px-2.5 py-1.5 border border-border/40">
-                      <FileVideo
-                        size={13}
-                        className="mt-0.5 shrink-0 text-muted-foreground/80"
-                      />
-                      <span className="min-w-0 flex-1 font-mono text-[11px] leading-relaxed text-foreground/88 break-all">
-                        {v.filename}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          </motion.div>
-        </div>
+                  {releaseTags && (
+                    <span className="inline-block w-fit max-w-full rounded-md bg-white/8 px-2 py-0.5 text-[11px] font-medium leading-relaxed text-white/75 border border-white/10 break-words">
+                      {releaseTags}
+                    </span>
+                  )}
+
+                  <div className="flex items-start gap-2 rounded-lg bg-black/45 px-2.5 py-1.5 border border-white/10">
+                    <FileVideo
+                      size={13}
+                      className="mt-0.5 shrink-0 text-white/60"
+                    />
+                    <span className="min-w-0 flex-1 font-mono text-[11px] leading-relaxed text-white/85 break-all">
+                      {v.filename}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </motion.div>
       )}
     </AnimatePresence>
   );
@@ -512,6 +529,7 @@ export function VersionPickerModal({
 export function MediaDetailDrawer({
   item,
   playerProtocol,
+  busyAction = null,
   onClose,
   onExecuteAction,
 }: MediaDetailDrawerProps) {
@@ -597,6 +615,13 @@ export function MediaDetailDrawer({
 
   const openActionPicker = (action: MediaActionType) => {
     if (!itemKey || !item || item.versions.length === 0) return;
+    if (item.versions.length === 1) {
+      if (action === "report") {
+        onClose();
+      }
+      onExecuteAction(action, item.versions[0]);
+      return;
+    }
     setActionState({ itemKey, action });
   };
 
@@ -621,33 +646,17 @@ export function MediaDetailDrawer({
             aria-modal="true"
             aria-label={item.title}
           >
-            <motion.div
-              key="media-detail-scrim"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.24, ease: "easeOut" }}
-              onClick={() => {
+            <PluckableBottomSheet
+              panelRef={panelRef}
+              scrimKey="media-detail-scrim"
+              panelKey={`media-detail-panel-${itemKey}`}
+              maxWidthClassName="max-w-3xl"
+              maxHeightClassName="max-h-[90vh] sm:max-h-[85vh]"
+              onScrimClick={() => {
                 if (pendingAction) setActionState(null);
                 else onClose();
               }}
-              className="fixed inset-0 bg-black/55 backdrop-blur-md"
-            />
-
-            <motion.aside
-              ref={panelRef}
-              tabIndex={-1}
-              key={`media-detail-panel-${itemKey}`}
-              initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{
-                type: "spring",
-                stiffness: 360,
-                damping: 36,
-                mass: 0.9,
-              }}
-              className="relative z-10 flex w-full max-w-3xl max-h-[90vh] sm:max-h-[85vh] flex-col overflow-hidden rounded-t-3xl bg-[var(--background)] shadow-[0_-24px_64px_-12px_rgba(0,0,0,0.85)] border-t sm:border-x border-white/10 focus:outline-none"
+              onPluckClose={onClose}
             >
               <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
                 {effectiveBackdrop ? (
@@ -669,10 +678,7 @@ export function MediaDetailDrawer({
                 <div className="absolute inset-0 bg-black/70" />
               </div>
 
-              <div
-                aria-hidden="true"
-                className="pointer-events-none relative z-20 mx-auto mt-2.5 h-1 w-10 shrink-0 rounded-full bg-white/30"
-              />
+              <div aria-hidden="true" className="h-3.5 shrink-0" />
 
               <button
                 type="button"
@@ -708,7 +714,7 @@ export function MediaDetailDrawer({
                     {(item.episodeCode || item.subtitle) && (
                       <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-white/80">
                         {item.episodeCode && (
-                          <span className="rounded-md bg-primary/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-primary border border-primary/25 backdrop-blur-sm">
+                          <span className="rounded-md bg-primary/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-white border border-primary/25 backdrop-blur-sm">
                             {item.episodeCode}
                           </span>
                         )}
@@ -754,16 +760,11 @@ export function MediaDetailDrawer({
                           : `${item.versions.length} versions`}
                       </span>
 
-                      {item.completed ? (
-                        <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-400/20">
-                          <Check size={10} />
-                          Watched
-                        </span>
-                      ) : item.percent > 0 ? (
-                        <span className="inline-flex items-center rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary border border-primary/25 tabular-nums">
+                      {!item.completed && item.percent > 0 && (
+                        <span className="inline-flex items-center rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-white border border-primary/25 tabular-nums">
                           {Math.round(item.percent)}%
                         </span>
-                      ) : null}
+                      )}
                     </div>
 
                     {!item.completed && item.percent > 0 && (
@@ -777,6 +778,7 @@ export function MediaDetailDrawer({
 
                     <ActionIconRow
                       playerProtocol={playerProtocol}
+                      busyAction={busyAction}
                       onAction={openActionPicker}
                       className="pt-1"
                     />
@@ -792,16 +794,17 @@ export function MediaDetailDrawer({
                   </p>
                 </div>
               </div>
-            </motion.aside>
 
-            <VersionPickerModal
-              action={pendingAction}
-              title={item.title}
-              subtitle={item.episodeCode}
-              versions={item.versions}
-              onClose={() => setActionState(null)}
-              onSelect={handleSelectVersion}
-            />
+              <VersionPickerModal
+                action={pendingAction}
+                title={item.title}
+                subtitle={item.episodeCode}
+                versions={item.versions}
+                onClose={() => setActionState(null)}
+                onCloseCard={onClose}
+                onSelect={handleSelectVersion}
+              />
+            </PluckableBottomSheet>
           </div>
         )}
       </AnimatePresence>

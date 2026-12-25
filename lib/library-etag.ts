@@ -1,11 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "crypto";
-import { getLibraryVersionSignature } from "./db";
+import { getLibraryVersionSignature, getTvLibraryVersionSignature } from "./db";
 
 export async function getLibEtag(userId: number): Promise<string> {
   const signature = await getLibraryVersionSignature(userId);
   const hash = createHash("md5").update(signature).digest("hex");
   return `W/"lib-${userId}-${hash}"`;
+}
+
+export async function getTvLibEtag(): Promise<string> {
+  const signature = await getTvLibraryVersionSignature();
+  const hash = createHash("md5").update(signature).digest("hex");
+  return `W/"tvlib-${hash}"`;
 }
 
 export function validateETag(request: NextRequest, etag: string): NextResponse | null {

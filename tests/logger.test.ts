@@ -144,17 +144,19 @@ describe("Pino structured logger and credential scrubbing", () => {
     expect(causeObj.message).toContain("postgresql://REDACTED");
   });
 
-  test("scrubs JWTs, HMAC play tokens, AES ciphertexts, and query secrets", () => {
+  test("scrubs JWTs, HMAC play tokens, daemon keys, AES ciphertexts, and query secrets", () => {
     const jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.SflKxwRJSMeKKF2QT4fwpMeJf36POk6yJV_adQssw5c";
     const playToken = "eyJ1c2VySWQiOjEsImZpbGVJZCI6Mn0." + "a".repeat(64);
+    const daemonKey = "42:" + "b".repeat(64);
     const aesCipher = "0123456789abcdef01234567:0123456789abcdef0123456789abcdef:deadbeef";
 
     const scrubbed = scrubSensitiveString(
-      `jwt=${jwt} play=${playToken} enc=${aesCipher} path=${sanitizeRequestPath("/api/x?token=abc&ok=1")}`
+      `jwt=${jwt} play=${playToken} daemon=${daemonKey} enc=${aesCipher} path=${sanitizeRequestPath("/api/x?token=abc&ok=1")}`
     );
 
     expect(scrubbed).not.toContain(jwt);
     expect(scrubbed).not.toContain(playToken);
+    expect(scrubbed).not.toContain(daemonKey);
     expect(scrubbed).not.toContain(aesCipher);
     expect(scrubbed).not.toContain("token=abc");
     expect(scrubbed).toContain("token=REDACTED");
