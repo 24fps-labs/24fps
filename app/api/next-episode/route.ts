@@ -119,7 +119,6 @@ export async function POST(request: Request) {
       startTime,
       season_number: next.season_number,
       episode_number: next.episode_number,
-      filename: next.filename,
     };
     if (next.episode_title) episode.episode_title = next.episode_title;
 

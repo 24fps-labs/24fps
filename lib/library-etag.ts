@@ -5,13 +5,13 @@ import { getLibraryVersionSignature, getTvLibraryVersionSignature } from "./db";
 export async function getLibEtag(userId: number): Promise<string> {
   const signature = await getLibraryVersionSignature(userId);
   const hash = createHash("md5").update(signature).digest("hex");
-  return `W/"lib-${userId}-${hash}"`;
+  return `W/"lib-v2-${userId}-${hash}"`;
 }
 
 export async function getTvLibEtag(): Promise<string> {
   const signature = await getTvLibraryVersionSignature();
   const hash = createHash("md5").update(signature).digest("hex");
-  return `W/"tvlib-${hash}"`;
+  return `W/"tvlib-v2-${hash}"`;
 }
 
 export function validateETag(request: NextRequest, etag: string): NextResponse | null {

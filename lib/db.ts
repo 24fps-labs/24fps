@@ -68,18 +68,6 @@ function extractPgErrorCode(err: unknown): string | undefined {
   return obj.cause?.code ?? obj.code;
 }
 
-function buildVersionLabel(row: {
-  customLabel: string | null;
-  resolution: string | null;
-  releaseTags: string | null;
-  filename: string;
-}): string {
-  if (row.customLabel?.trim()) return row.customLabel.trim();
-  const parts = [row.resolution?.trim(), row.releaseTags?.trim()].filter(Boolean);
-  if (parts.length > 0) return parts.join(" • ");
-  return row.filename;
-}
-
 function computePercent(positionSeconds: number, durationSeconds: number | null): number {
   if (!durationSeconds || durationSeconds <= 0) return 0;
   return Math.min(100, Math.round((positionSeconds / durationSeconds) * 100));
@@ -503,12 +491,9 @@ export async function getMoviesForUser(userId: number): Promise<MovieGroup[]> {
     const rows = await db
       .select({
         fileId: adminTorboxFiles.id,
-        filename: adminTorboxFiles.filename,
         size: adminTorboxFiles.size,
-        mimeType: adminTorboxFiles.mimeType,
         resolution: adminTorboxFiles.resolution,
         releaseTags: adminTorboxFiles.releaseTags,
-        customLabel: adminTorboxFiles.customLabel,
         parsedYear: adminTorboxFiles.parsedYear,
         mediaId: media.id,
         tmdbId: media.tmdbId,
@@ -555,13 +540,9 @@ export async function getMoviesForUser(userId: number): Promise<MovieGroup[]> {
 
       const version: MediaFileVersion = {
         file_id: row.fileId,
-        filename: row.filename,
-        label: buildVersionLabel(row),
         resolution: row.resolution,
         release_tags: row.releaseTags,
-        size,
         sizeFormatted: formatBytes(size),
-        mime_type: row.mimeType,
         percent,
         completed,
       };
@@ -651,15 +632,12 @@ export async function getTvShowDetailsForUser(
     const result = await db.execute(sql`
       SELECT
         f.id AS file_id,
-        f.filename,
         f.size,
-        f.mime_type,
         f.season_number,
         f.episode_number,
         f.episode_end_number,
         f.resolution,
         f.release_tags,
-        f.custom_label,
         m.id AS media_id,
         m.tmdb_id,
         m.title AS show_title,
@@ -694,15 +672,12 @@ export async function getTvShowDetailsForUser(
 
     interface RawEpisodeRow {
       file_id: number;
-      filename: string;
       size: number | string;
-      mime_type: string | null;
       season_number: number | null;
       episode_number: number | null;
       episode_end_number: number | null;
       resolution: string | null;
       release_tags: string | null;
-      custom_label: string | null;
       media_id: number;
       tmdb_id: number;
       show_title: string;
@@ -742,18 +717,9 @@ export async function getTvShowDetailsForUser(
 
       const version: TvEpisodeVersion = {
         file_id: row.file_id,
-        filename: row.filename,
-        label: buildVersionLabel({
-          customLabel: row.custom_label,
-          resolution: row.resolution,
-          releaseTags: row.release_tags,
-          filename: row.filename,
-        }),
         resolution: row.resolution,
         release_tags: row.release_tags,
-        size,
         sizeFormatted: formatBytes(size),
-        mime_type: row.mime_type,
         season_number: seasonNumber,
         episode_number: episodeNumber,
         episode_end_number: row.episode_end_number,
@@ -889,7 +855,6 @@ export interface NextEpisode {
   media_id: number;
   season_number: number | null;
   episode_number: number | null;
-  filename: string;
   episode_title: string | null;
   show_title: string | null;
   torbox_account_id: number;
@@ -904,7 +869,6 @@ interface VisibleTvFileRow {
   season_number: number | null;
   episode_number: number | null;
   episode_end_number: number | null;
-  filename: string;
   show_title: string;
   poster_url: string | null;
   backdrop_url: string | null;
@@ -937,7 +901,6 @@ async function getVisibleTvFilesForUser(
       f.season_number,
       f.episode_number,
       f.episode_end_number,
-      f.filename,
       m.title AS show_title,
       m.poster_url,
       m.backdrop_url,
@@ -1036,7 +999,6 @@ export async function findNextEpisodeForFile(
       media_id: file.media_id,
       season_number: file.season_number ?? null,
       episode_number: file.episode_number ?? null,
-      filename: file.filename,
       episode_title: file.episode_title ?? null,
       show_title: file.show_title ?? null,
       torbox_account_id: file.torbox_account_id,
@@ -1055,7 +1017,6 @@ interface WatchedMediaRow {
   position_seconds: number;
   duration_seconds: number | null;
   last_updated: Date | string;
-  filename: string;
   media_type: "movie" | "tv";
   season_number: number | null;
   episode_number: number | null;
@@ -1081,7 +1042,6 @@ export async function getContinueWatching(
           w.position_seconds,
           w.duration_seconds,
           w.last_updated,
-          f.filename,
           m.media_type,
           f.season_number,
           f.episode_number,
@@ -1171,7 +1131,6 @@ export async function getContinueWatching(
         file_id: row.file_id,
         media_id: row.media_id,
         title: row.title,
-        filename: row.filename,
         media_type: row.media_type,
         show_title: row.media_type === "tv" ? row.title : null,
         season_number: row.season_number,
@@ -1202,7 +1161,6 @@ export async function getContinueWatching(
         file_id: file.file_id,
         media_id: file.media_id,
         title: file.show_title,
-        filename: file.filename,
         media_type: "tv",
         show_title: file.show_title,
         season_number: season,
@@ -1295,7 +1253,6 @@ export async function getIssueReportsForUser(userId: number) {
       mediaId: issueReports.mediaId,
       fileId: issueReports.fileId,
       mediaTitleSnapshot: issueReports.mediaTitleSnapshot,
-      fileNameSnapshot: issueReports.fileNameSnapshot,
       status: issueReports.status,
       adminNotes: issueReports.adminNotes,
       resolvedAt: issueReports.resolvedAt,

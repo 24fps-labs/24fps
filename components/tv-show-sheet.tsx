@@ -16,8 +16,8 @@ import { WatchedProgressBar } from "@/components/watched-progress-bar";
 import { ReportIssueDialog } from "@/components/report-issue-dialog";
 import {
   ActionIconRow,
-  VersionPickerModal,
-  getUniqueResolutions,
+  VersionShade,
+  formatVersionMeta,
   useIsClient,
   useResolvedBackdrop,
   type MediaActionType,
@@ -94,7 +94,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
     epKey: string | null;
   } | null>(null);
 
-  const [actionState, setActionState] = useState<{
+  const [shadeState, setShadeState] = useState<{
     showId: number;
     epKey: string;
     action: MediaActionType;
@@ -208,9 +208,9 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
   const pendingAction =
     showId &&
     selectedEpKey &&
-    actionState?.showId === showId &&
-    actionState.epKey === selectedEpKey
-      ? actionState.action
+    shadeState?.showId === showId &&
+    shadeState.epKey === selectedEpKey
+      ? shadeState.action
       : null;
 
   const effectiveBackdrop = useResolvedBackdrop(
@@ -244,7 +244,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
       } catch {}
       const target = seasons.find((s) => s.seasonNumber === seasonNumber);
       const nextEp = pickInitialEpisode(target);
-      setActionState(null);
+      setShadeState(null);
       setSelectionState({
         showId,
         seasonNumber,
@@ -263,7 +263,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
         e.preventDefault();
         e.stopPropagation();
         if (pendingAction) {
-          setActionState(null);
+          setShadeState(null);
         } else {
           onClose();
         }
@@ -310,7 +310,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
         const nextEl = moveFocusSpatially(panelRef.current, e.key as ArrowDirection);
         const nextEpKey = nextEl?.dataset.epKey;
         if (nextEpKey && showId && activeSeason) {
-          setActionState(null);
+          setShadeState(null);
           setSelectionState({
             showId,
             seasonNumber: activeSeason.seasonNumber,
@@ -332,11 +332,12 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
 
       if (action === "report") {
         const epCode = formatEpCode(selectedEpisode);
+        const meta = formatVersionMeta(version);
         onClose();
         setReportTarget({
           mediaId: show.media_id,
           fileId: version.file_id,
-          label: `${show.show_title} · ${epCode} (${version.filename})`,
+          label: `${show.show_title} · ${epCode}${meta ? ` · ${meta}` : ""}`,
         });
         return;
       }
@@ -373,7 +374,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
     [show, selectedEpisode, selectedEpKey, playerProtocol, onClose]
   );
 
-  const openActionPicker = useCallback(
+  const handleAction = useCallback(
     (action: MediaActionType) => {
       if (!showId || !selectedEpKey || !selectedEpisode) return;
       if (selectedEpisode.versions.length === 0) return;
@@ -381,7 +382,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
         void executeEpisodeAction(action, selectedEpisode.versions[0]);
         return;
       }
-      setActionState({ showId, epKey: selectedEpKey, action });
+      setShadeState({ showId, epKey: selectedEpKey, action });
     },
     [showId, selectedEpKey, selectedEpisode, executeEpisodeAction]
   );
@@ -390,7 +391,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
     (version: MediaDrawerVersion) => {
       if (!pendingAction) return;
       const action = pendingAction;
-      setActionState(null);
+      setShadeState(null);
       void executeEpisodeAction(action, version);
     },
     [pendingAction, executeEpisodeAction]
@@ -404,9 +405,10 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
     currentDetail?.data?.show.overview?.trim() ||
     show?.overview?.trim() ||
     "No description available.";
-  const epResolutions = selectedEpisode
-    ? getUniqueResolutions(selectedEpisode.versions)
-    : [];
+  const singleResolution =
+    selectedEpisode?.versions.length === 1
+      ? selectedEpisode.versions[0]?.resolution?.trim() || null
+      : null;
   const epCode = selectedEpisode ? formatEpCode(selectedEpisode) : null;
 
   return (
@@ -429,7 +431,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                   maxWidthClassName="max-w-4xl"
                   maxHeightClassName="max-h-[92vh] sm:max-h-[88vh]"
                   onScrimClick={() => {
-                    if (pendingAction) setActionState(null);
+                    if (pendingAction) setShadeState(null);
                     else onClose();
                   }}
                   onPluckClose={onClose}
@@ -512,7 +514,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                           ) : (
                             selectedEpisode && (
                               <>
-                                {epResolutions.length > 0 && (
+                                {singleResolution && (
                                   <>
                                     {show.start_year && (
                                       <span
@@ -521,11 +523,11 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                                       />
                                     )}
                                     <span className="rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white/95 border border-white/15 backdrop-blur-sm">
-                                      {epResolutions[0]}
+                                      {singleResolution}
                                     </span>
                                   </>
                                 )}
-                                {(show.start_year || epResolutions.length > 0) && (
+                                {(show.start_year || singleResolution) && (
                                   <span
                                     aria-hidden="true"
                                     className="h-3 w-px bg-white/25 shrink-0"
@@ -564,7 +566,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                               ? busyState.action
                               : null
                           }
-                          onAction={openActionPicker}
+                          onAction={handleAction}
                           className="pt-1"
                         />
                       </div>
@@ -664,7 +666,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                                 type="button"
                                 onClick={() => {
                                   if (!showId) return;
-                                  setActionState(null);
+                                  setShadeState(null);
                                   setSelectionState({
                                     showId,
                                     seasonNumber: activeSeason.seasonNumber,
@@ -725,13 +727,10 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                     </div>
                   </div>
 
-                  <VersionPickerModal
+                  <VersionShade
                     action={pendingAction}
-                    title={selectedEpisode?.episode_title ?? show.show_title}
-                    subtitle={epCode}
                     versions={selectedEpisode?.versions ?? []}
-                    onClose={() => setActionState(null)}
-                    onCloseCard={onClose}
+                    onClose={() => setShadeState(null)}
                     onSelect={handleSelectVersion}
                   />
                 </PluckableBottomSheet>

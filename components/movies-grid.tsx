@@ -14,6 +14,7 @@ import { WatchedProgressBar } from "@/components/watched-progress-bar";
 import { ReportIssueDialog } from "@/components/report-issue-dialog";
 import {
   MediaDetailDrawer,
+  formatVersionMeta,
   type MediaActionType,
   type MediaDrawerItem,
   type MediaDrawerVersion,
@@ -69,8 +70,8 @@ export const MoviesGrid = memo(function MoviesGrid({
         m.title.toLowerCase().includes(q) ||
         m.versions.some(
           (v) =>
-            v.label.toLowerCase().includes(q) ||
-            v.filename.toLowerCase().includes(q)
+            (v.resolution?.toLowerCase().includes(q) ?? false) ||
+            (v.release_tags?.toLowerCase().includes(q) ?? false)
         )
     );
   }, [movies, searchQuery]);
@@ -104,10 +105,11 @@ export const MoviesGrid = memo(function MoviesGrid({
     async (action: MediaActionType, version: MediaDrawerVersion) => {
       if (action === "report") {
         if (selectedMovie) {
+          const meta = formatVersionMeta(version);
           setReportTarget({
             mediaId: selectedMovie.media_id,
             fileId: version.file_id,
-            label: `${selectedMovie.title} — ${version.filename}`,
+            label: meta ? `${selectedMovie.title} — ${meta}` : selectedMovie.title,
           });
         }
         return;

@@ -146,7 +146,7 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
       if (item.episode_title) return item.episode_title;
       return sxxeyy || item.show_title || "";
     }
-    return item.filename;
+    return "";
   };
 
   return (

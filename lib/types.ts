@@ -13,13 +13,9 @@ export interface PlayerConfig {
 
 export interface MediaFileVersion {
   file_id: number;
-  filename: string;
-  label: string;
   resolution: string | null;
   release_tags: string | null;
-  size: number;
   sizeFormatted: string;
-  mime_type: string | null;
   percent: number;
   completed: boolean;
 }
@@ -51,13 +47,9 @@ export interface TvShowItem {
 
 export interface TvEpisodeVersion {
   file_id: number;
-  filename: string;
-  label: string;
   resolution: string | null;
   release_tags: string | null;
-  size: number;
   sizeFormatted: string;
-  mime_type: string | null;
   season_number: number;
   episode_number: number;
   episode_end_number: number | null;
@@ -98,7 +90,6 @@ export interface ContinueWatchingItem {
   file_id: number;
   media_id: number;
   title: string;
-  filename: string;
   media_type: "movie" | "tv";
   show_title: string | null;
   season_number: number | null;

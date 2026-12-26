@@ -1,7 +1,7 @@
 "use client";
 
 const DB_NAME = "24fps_lib_cache";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = "tab_cache";
 
 interface CacheRecord<T = any> {
@@ -26,7 +26,9 @@ function openDB(): Promise<IDBDatabase | null> {
 
             req.onupgradeneeded = () => {
                 const db = req.result;
-                if (!db.objectStoreNames.contains(STORE_NAME)) {
+                if (db.objectStoreNames.contains(STORE_NAME)) {
+                    req.transaction?.objectStore(STORE_NAME).clear();
+                } else {
                     db.createObjectStore(STORE_NAME);
                 }
             };

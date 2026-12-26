@@ -30,7 +30,6 @@ interface IssueReportItem {
   mediaId: number | null;
   fileId: number | null;
   mediaTitleSnapshot: string | null;
-  fileNameSnapshot: string | null;
   status: IssueStatus;
   adminNotes: string | null;
   resolvedAt: string | null;
@@ -283,19 +282,12 @@ export function IssuesView() {
                     </p>
                   </div>
 
-                  {(report.mediaTitleSnapshot || report.fileNameSnapshot) && (
+                  {report.mediaTitleSnapshot && (
                     <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
                       <Film size={13} className="text-foreground shrink-0" />
-                      {report.mediaTitleSnapshot && (
-                        <span className="font-medium text-foreground">
-                          {report.mediaTitleSnapshot}
-                        </span>
-                      )}
-                      {report.fileNameSnapshot && (
-                        <span className="truncate max-w-full font-mono text-[11px] opacity-80">
-                          {report.fileNameSnapshot}
-                        </span>
-                      )}
+                      <span className="font-medium text-foreground">
+                        {report.mediaTitleSnapshot}
+                      </span>
                     </div>
                   )}
 
