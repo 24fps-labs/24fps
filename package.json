@@ -3,8 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "bun --bun run next dev",
-    "build": "bun --bun run next build",
+    "dev": "bun scripts/warn-db.ts && bun --bun run next dev",
+    "build": "bun scripts/warn-db.ts && bun --bun run next build",
     "start": "bun --bun run next start",
     "lint": "eslint",
     "test": "bun test tests"

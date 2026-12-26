@@ -615,7 +615,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                   splitMode
                     ? splitSearchExpanded
                       ? "border border-transparent bg-muted/70 shadow-[inset_0_1px_2px_rgba(0,0,0,0.12)] focus-within:ring-1 focus-within:ring-ring/70"
-                      : "border-0 bg-transparent hover:bg-background/50"
+                      : "border border-transparent bg-transparent hover:bg-background/50"
                     : showCompactTrigger
                       ? "border border-border/50 bg-muted/60 hover:bg-muted/80"
                       : "border border-transparent bg-muted/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)] focus-within:ring-1 focus-within:ring-ring/70",
@@ -828,7 +828,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                   className={cn(
                     "inline-flex items-center rounded-full focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 cursor-pointer shrink-0 transition-colors",
                     splitMode
-                      ? "border-0 bg-transparent hover:bg-background/40"
+                      ? "border border-transparent bg-transparent hover:bg-background/40"
                       : "border border-border/50 bg-muted/60 hover:bg-muted/80"
                   )}
                   id="user-menu-trigger"

@@ -395,7 +395,6 @@ export function pickBestCandidate(
         isExact = true;
         break;
       }
-      // Check title variants (e.g. ": The Movie" or subtitles stripped)
       const ctVariants = getTitleVariants(ct).map(normalizeTitle);
       if (ctVariants.some((v) => v === parsedNorm || parsedVariants.includes(v))) {
         isExact = true;
@@ -403,7 +402,6 @@ export function pickBestCandidate(
       }
     }
 
-    // Check alternative titles (e.g. Romaji / alias titles)
     if (!isExact && cand.alternativeTitles && cand.alternativeTitles.length > 0) {
       for (const alt of cand.alternativeTitles) {
         const altNorm = normalizeTitle(alt);
@@ -425,17 +423,14 @@ export function pickBestCandidate(
   }
 
   if (exactMatches.length > 0) {
-    // If year provided, prioritize exact year match among exact title matches
     if (opts.year) {
       const yearMatch = exactMatches.find((c) => c.year === opts.year);
       if (yearMatch) return yearMatch;
     }
-    // Region match bonus for exact titles (e.g. "The Office" US vs UK)
     if (opts.region) {
       const regMatch = exactMatches.find((c) => regionMatches(opts.region, c));
       if (regMatch) return regMatch;
     }
-    // Popularity tie-break between exact matches
     exactMatches.sort((a, b) => (b.popularity ?? 0) - (a.popularity ?? 0));
     return exactMatches[0];
   }
@@ -679,10 +674,6 @@ export function searchTmdbTv(
   return searchTmdb("search/tv", title, year, "first_air_date_year", region, { title, year, region, mediaType: "tv" }, signal);
 }
 
-/**
- * Direct search endpoint helper for UI manual metadata lookup.
- * Returns top results with poster and release year.
- */
 export async function searchTmdbDirect(
   query: string,
   category: "movie" | "tv",
@@ -714,10 +705,6 @@ export async function searchTmdbDirect(
   });
 }
 
-/**
- * Direct TMDB resource fetch by ID and Category (movie or tv).
- * Returns canonical title, year, poster URL, and overview for database updates.
- */
 export async function fetchTmdbMediaDetails(
   tmdbId: number,
   category: "movie" | "tv",

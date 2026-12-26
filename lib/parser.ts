@@ -1,6 +1,5 @@
 /**
  * lib/parser.ts
- * Ported from torbox-organizer for DoMa Web.
  * Parses media filenames into Movie, TV, or Other metadata without filesystem or API dependencies.
  *
  * Parsing rules:
@@ -160,7 +159,6 @@ function joinTokens(tokens: string[]): string {
 }
 
 export function cleanTitle(raw: string): string {
-  // Strip common release tags if present before cleaning
   let cleaned = raw
     .replace(/(1080p|720p|2160p|4k|bluray|bdrip|brrip|web-dl|webrip|hevc|x264|x265|remux|bdremux|h264|h265|hdr|ddp5\.1|aac|hi10p?).*/i, "")
     .replace(/\bv\d+\b/gi, "")
