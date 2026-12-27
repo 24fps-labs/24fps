@@ -102,11 +102,12 @@ export async function POST(request: Request) {
       "Queued CDN link request"
     );
 
-    const executeCdnGeneration = async (jobSignal: AbortSignal) => {
+    const executeCdnGeneration = async (jobSignal: AbortSignal, releaseSlot: () => void) => {
       const accessToken = await getValidAccessToken(
         accessibleFile.torboxAccountId,
         jobSignal
       );
+      releaseSlot();
       const cdnUrl = await requestCdnLink(
         accessibleFile.torboxTorrentId,
         accessibleFile.torboxFileId,

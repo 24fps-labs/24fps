@@ -88,6 +88,7 @@ async function tmdbGet(
       const res = await fetch(url, { signal });
 
       if (res.status === 429 || res.status >= 500) {
+        if (attempt === 2) break;
         const retryAfter = Number.parseFloat(res.headers.get("retry-after") || "") || 1 + attempt;
         await sleep(retryAfter * 1000, signal);
         continue;
@@ -102,6 +103,7 @@ async function tmdbGet(
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") throw e;
       lastError = e;
+      if (attempt === 2) break;
       await sleep(500 * (attempt + 1), signal);
     }
   }
