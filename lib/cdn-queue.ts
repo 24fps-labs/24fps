@@ -1,7 +1,7 @@
 /**
  * In-memory FIFO request queue serialized per TorBox account ID.
  * Designed for an always-running single-node deployment:
- * - Ensures at most 1 TorBox API call runs per TorBox account at a time.
+ * - Ensures at most 1 job holds a TorBox account's slot at a time.
  * - Prevents duplicate concurrent requests per user (409).
  * - Pushes live `ahead` counts to queued callers whenever queue order shifts.
  * - Cancels queued jobs immediately if the caller disconnects/aborts.
@@ -99,7 +99,7 @@ export interface EnqueueCdnJobOptions<T> {
   signal?: AbortSignal;
   timeoutMs?: number;
   onProgress?: (event: QueueProgressEvent) => void;
-  run: (jobSignal: AbortSignal) => Promise<T>;
+  run: (jobSignal: AbortSignal, releaseSlot: () => void) => Promise<T>;
 }
 
 export function enqueueCdnJob<T>(options: EnqueueCdnJobOptions<T>): Promise<T> {
@@ -220,7 +220,7 @@ export function enqueueCdnJob<T>(options: EnqueueCdnJobOptions<T>): Promise<T> {
           }
         }
 
-        (async () => run(controller.signal))().then(finishSuccess, finishError);
+        (async () => run(controller.signal, releaseActiveSlot))().then(finishSuccess, finishError);
       },
     };
 

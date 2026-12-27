@@ -65,11 +65,12 @@ export async function POST(request: Request) {
         userId: user.id,
         queueKey: next.torbox_account_id,
         signal: request.signal,
-        run: async (jobSignal) => {
+        run: async (jobSignal, releaseSlot) => {
           const accessToken = await getValidAccessToken(
             next.torbox_account_id,
             jobSignal
           );
+          releaseSlot();
           return requestCdnLink(
             next.torbox_torrent_id,
             next.torbox_file_id,
