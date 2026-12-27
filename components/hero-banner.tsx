@@ -113,9 +113,9 @@ export function tvShowsToBannerItems(shows: TvShowItem[]): BannerItem[] {
   }));
 }
 
-function toOriginalBackdropUrl(raw: string): string {
+function toBannerBackdropUrl(raw: string): string {
   if (raw.includes("image.tmdb.org/t/p/")) {
-    return raw.replace(/\/t\/p\/[^/]+\//, "/t/p/original/");
+    return raw.replace(/\/t\/p\/[^/]+\//, "/t/p/w1280/");
   }
   return raw;
 }
@@ -127,7 +127,7 @@ function BannerSlideBackdrop({ item }: { item: BannerItem }) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={toOriginalBackdropUrl(backdropUrl)}
+        src={toBannerBackdropUrl(backdropUrl)}
         alt=""
         draggable={false}
         className="h-full w-full object-cover object-[center_22%] select-none"
@@ -206,7 +206,7 @@ export function HeroBanner({
     if (!nextItem) return;
     if (nextItem.backdropUrl) {
       const img = new window.Image();
-      img.src = toOriginalBackdropUrl(nextItem.backdropUrl);
+      img.src = toBannerBackdropUrl(nextItem.backdropUrl);
     }
     if (preloadColors) {
       const sampleSource = nextItem.backdropUrl || nextItem.posterUrl;
