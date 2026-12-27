@@ -67,7 +67,7 @@ export const TvShowsGrid = memo(function TvShowsGrid({
                   onSelectShow(show.media_id);
                 }
               }}
-              className="navigable-card group relative overflow-hidden rounded-xl border-0 bg-card transition-all duration-300 hover:shadow-2xl hover:shadow-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:outline-none cursor-pointer"
+              className="navigable-card group relative overflow-hidden rounded-xl border-0 bg-card transition-shadow duration-300 hover:shadow-2xl hover:shadow-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:outline-none cursor-pointer"
             >
               <div className="relative aspect-2/3 w-full overflow-hidden bg-muted/40">
                 {show.poster_url ? (
