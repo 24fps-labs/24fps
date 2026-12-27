@@ -5,6 +5,7 @@ import { Tv } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { LibraryGridSkeleton } from "@/components/skeletons";
 import { TvShowSheet } from "@/components/tv-show-sheet";
+import { VirtualGrid } from "@/components/virtual-grid";
 import type { TvShowItem } from "@/lib/types";
 
 interface TvShowsGridProps {
@@ -54,8 +55,8 @@ export const TvShowsGrid = memo(function TvShowsGrid({
 
   return (
     <>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-        {filtered.map((show) => (
+      <VirtualGrid items={filtered}>
+        {(show) => (
             <Card
               key={show.media_id}
               role="button"
@@ -96,8 +97,8 @@ export const TvShowsGrid = memo(function TvShowsGrid({
                 </div>
               </div>
             </Card>
-        ))}
-      </div>
+        )}
+      </VirtualGrid>
 
       <TvShowSheet
         show={selectedShow}

@@ -12,6 +12,7 @@ import {
 } from "@/lib/client-play";
 import { WatchedProgressBar } from "@/components/watched-progress-bar";
 import { ReportIssueDialog } from "@/components/report-issue-dialog";
+import { VirtualGrid } from "@/components/virtual-grid";
 import {
   MediaDetailDrawer,
   formatVersionMeta,
@@ -168,8 +169,8 @@ export const MoviesGrid = memo(function MoviesGrid({
 
   return (
     <>
-      <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-        {filtered.map((movieGroup) => (
+      <VirtualGrid items={filtered}>
+        {(movieGroup) => (
               <Card
                 key={movieGroup.media_id}
                 role="button"
@@ -215,8 +216,8 @@ export const MoviesGrid = memo(function MoviesGrid({
                   />
                 </div>
               </Card>
-            ))}
-      </div>
+            )}
+      </VirtualGrid>
 
       <MediaDetailDrawer
         item={drawerItem}
