@@ -418,14 +418,16 @@ export async function getLibraryVersionSignature(userId: number): Promise<string
   const result = await db.execute(sql`
     SELECT
       COALESCE((
-        SELECT string_agg(id || ':' || updated_at::text, '|' ORDER BY id)
+        SELECT string_agg(id::text, '|' ORDER BY id)
         FROM admin_torbox_accounts
         WHERE is_active = true
       ), 'no_accounts') AS accounts_sig,
       (
-        SELECT COALESCE(MAX(last_updated)::text, 'none') || ':' || COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE completed)::text
-        FROM user_watch_progress
-        WHERE user_id = ${userId}
+        SELECT COALESCE(MAX(p.last_updated)::text, 'none') || ':' || COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE p.completed)::text
+        FROM user_watch_progress p
+        JOIN admin_torbox_files f ON f.id = p.file_id
+        WHERE p.user_id = ${userId}
+          AND f.media_type = 'movie'
       ) AS watched_sig,
       (
         SELECT COUNT(*)::text || ':' || COALESCE(MAX(updated_at)::text, 'none') || ':' || COUNT(*) FILTER (WHERE is_hidden)::text
@@ -457,7 +459,7 @@ export async function getTvLibraryVersionSignature(): Promise<string> {
   const result = await db.execute(sql`
     SELECT
       COALESCE((
-        SELECT string_agg(id || ':' || updated_at::text, '|' ORDER BY id)
+        SELECT string_agg(id::text, '|' ORDER BY id)
         FROM admin_torbox_accounts
         WHERE is_active = true
       ), 'no_accounts') AS accounts_sig,
