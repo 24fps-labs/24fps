@@ -452,8 +452,10 @@ export function FileBrowser({
           const activeIndex = cards.indexOf(active);
 
           if (activeIndex === -1) {
-            cards[0].focus();
-            cards[0].scrollIntoView({ behavior: "smooth", block: "center" });
+            const first =
+              cards.find((card) => card.getBoundingClientRect().top >= 0) ?? cards[0];
+            first.focus();
+            first.scrollIntoView({ behavior: "smooth", block: "center" });
             return;
           }
 
