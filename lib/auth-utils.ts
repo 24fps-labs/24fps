@@ -21,6 +21,7 @@ export const passwordSchema = z
 export function sanitizeRedirectPath(raw: string | null | undefined): string {
   if (!raw) return "/";
   const trimmed = raw.trim();
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return "/";
   if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
     return "/";
   }

@@ -577,7 +577,7 @@ export async function getMoviesForUser(userId: number): Promise<MovieGroup[]> {
     return Array.from(grouped.values());
   } catch (e) {
     dbLog.error({ err: e, userId }, "Failed to fetch curated movies");
-    return [];
+    throw e;
   }
 }
 
@@ -616,7 +616,7 @@ export async function getTvShowsForUser(): Promise<TvShowItem[]> {
     return (result.rows as unknown as TvShowItem[]) || [];
   } catch (e) {
     dbLog.error({ err: e }, "Failed to fetch curated TV shows");
-    return [];
+    throw e;
   }
 }
 
@@ -801,6 +801,7 @@ export async function upsertWatchedPosition(
       });
   } catch (e) {
     dbLog.error({ err: e, userId, fileId }, "Failed to upsert watch progress");
+    throw e;
   }
 }
 
@@ -826,6 +827,7 @@ export async function hideFromContinueWatching(userId: number, fileId: number) {
       });
   } catch (e) {
     dbLog.error({ err: e, userId, fileId }, "Failed to hide item from continue watching");
+    throw e;
   }
 }
 
@@ -877,14 +879,12 @@ interface VisibleTvFileRow {
   year: string | null;
   episode_title: string | null;
   still_url: string | null;
-  hidden: boolean | null;
   torbox_account_id: number;
   torbox_torrent_id: number;
   torbox_file_id: number;
 }
 
-async function getVisibleTvFilesForUser(
-  userId: number,
+async function getVisibleTvFiles(
   mediaIds?: number[]
 ): Promise<VisibleTvFileRow[]> {
   if (mediaIds && mediaIds.length === 0) return [];
@@ -909,7 +909,6 @@ async function getVisibleTvFilesForUser(
       m.year,
       e.episode_title,
       e.still_url,
-      w.hidden,
       a.id AS torbox_account_id,
       t.torbox_torrent_id AS torbox_torrent_id,
       f.torbox_file_id AS torbox_file_id
@@ -921,8 +920,6 @@ async function getVisibleTvFilesForUser(
       ON e.media_id = m.id
      AND e.season_number = f.season_number
      AND e.episode_number = f.episode_number
-    LEFT JOIN user_watch_progress w
-      ON w.user_id = ${userId} AND w.file_id = f.id
     WHERE a.is_active = true
       AND m.media_type = 'tv'
       AND m.is_hidden = false
@@ -945,16 +942,14 @@ function findNextFromTvFiles(
     (f) =>
       (f.season_number ?? 1) === curSeason &&
       (f.episode_number ?? 0) <= nextEp &&
-      (f.episode_end_number ?? f.episode_number ?? 0) >= nextEp &&
-      !f.hidden
+      (f.episode_end_number ?? f.episode_number ?? 0) >= nextEp
   );
   if (file) return { file, season: curSeason, episode: nextEp };
 
   file = files.find(
     (f) =>
       (f.season_number ?? 1) === curSeason + 1 &&
-      (f.episode_number ?? 0) === 1 &&
-      !f.hidden
+      (f.episode_number ?? 0) === 1
   );
   return file ? { file, season: curSeason + 1, episode: 1 } : null;
 }
@@ -987,7 +982,7 @@ export async function findNextEpisodeForFile(
       return null;
     }
 
-    const showFiles = await getVisibleTvFilesForUser(userId, [current.mediaId]);
+    const showFiles = await getVisibleTvFiles([current.mediaId]);
     const next = findNextFromTvFiles(
       showFiles,
       current.seasonNumber ?? 1,
@@ -1066,6 +1061,15 @@ export async function getContinueWatching(
           AND a.is_active = true
           AND w.completed = ${completed}
           AND w.hidden = false
+          AND NOT EXISTS (
+            SELECT 1
+            FROM user_watch_progress hw
+            JOIN admin_torbox_files hf ON hf.id = hw.file_id
+            WHERE hw.user_id = ${userId}
+              AND hw.hidden = true
+              AND hw.last_updated >= w.last_updated
+              AND hf.media_id = m.id
+          )
           AND f.is_hidden = false
           AND m.is_hidden = false
           AND (e.is_hidden IS NULL OR e.is_hidden = false)
@@ -1084,7 +1088,7 @@ export async function getContinueWatching(
     const completedMediaIds = completedTv.map((row) => row.media_id);
     const tvFiles =
       completedMediaIds.length > 0
-        ? await getVisibleTvFilesForUser(userId, completedMediaIds)
+        ? await getVisibleTvFiles(completedMediaIds)
         : [];
 
     const filesByMedia = new Map<number, VisibleTvFileRow[]>();
