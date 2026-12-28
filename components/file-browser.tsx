@@ -47,6 +47,8 @@ interface ActiveLibraryGridProps {
   tvShows: TvShowItem[];
   isMoviesLoading: boolean;
   isTvLoading: boolean;
+  moviesFailed: boolean;
+  tvFailed: boolean;
   playerProtocol: string;
   scrollRef: RefObject<HTMLDivElement | null>;
   selectedMovieId: number | null;
@@ -62,6 +64,8 @@ const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
   tvShows,
   isMoviesLoading,
   isTvLoading,
+  moviesFailed,
+  tvFailed,
   playerProtocol,
   scrollRef,
   selectedMovieId,
@@ -90,6 +94,7 @@ const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
       <MoviesGrid
         movies={movies}
         isLoading={isMoviesLoading}
+        loadFailed={moviesFailed}
         searchQuery={deferredSearchQuery}
         playerProtocol={playerProtocol}
         scrollRef={scrollRef}
@@ -103,6 +108,7 @@ const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
     <TvShowsGrid
       shows={tvShows}
       isLoading={isTvLoading}
+      loadFailed={tvFailed}
       searchQuery={deferredSearchQuery}
       playerProtocol={playerProtocol}
       scrollRef={scrollRef}
@@ -143,6 +149,10 @@ export function FileBrowser({
   const [isInitialized, setIsInitialized] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [loadedTabs, setLoadedTabs] = useState<{ movies: boolean; tv: boolean }>({
+    movies: false,
+    tv: false,
+  });
+  const [failedTabs, setFailedTabs] = useState<{ movies: boolean; tv: boolean }>({
     movies: false,
     tv: false,
   });
@@ -454,27 +464,32 @@ export function FileBrowser({
           return;
         }
 
+        if (!res.ok && res.status !== 304) {
+          throw new Error(`Library request failed (${res.status})`);
+        }
+
+        setFailedTabs((prev) => (prev[currentTab] ? { ...prev, [currentTab]: false } : prev));
+
         if (res.status === 304) {
           markTabLoaded(currentTab);
           setIsLoading(false);
           return;
         }
 
-        if (res.ok) {
-          const { data: json } = await safeParseJson(res);
-          if (seq !== loadSeqRef.current || controller.signal.aborted) return;
-          if (json) {
-            const items = currentTab === "tv" ? json.shows || [] : json.items || [];
-            const newEtag = res.headers.get("etag");
+        const { data: json } = await safeParseJson(res);
+        if (seq !== loadSeqRef.current || controller.signal.aborted) return;
+        if (json) {
+          const items = currentTab === "tv" ? json.shows || [] : json.items || [];
+          const newEtag = res.headers.get("etag");
 
-            applyTabItems(currentTab, items);
-            await setCachedData(cacheKey, newEtag, items);
-          }
+          applyTabItems(currentTab, items);
+          await setCachedData(cacheKey, newEtag, items);
         }
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") return;
         if (seq !== loadSeqRef.current) return;
         console.error("Library load error:", e);
+        setFailedTabs((prev) => ({ ...prev, [currentTab]: true }));
         toast.error("Failed to load library content");
       } finally {
         if (seq === loadSeqRef.current) {
@@ -727,6 +742,8 @@ export function FileBrowser({
           tvShows={tvShows}
           isMoviesLoading={isMoviesLoading}
           isTvLoading={isTvLoading}
+          moviesFailed={failedTabs.movies}
+          tvFailed={failedTabs.tv}
           playerProtocol={playerProtocol}
           scrollRef={scrollRef}
           selectedMovieId={selectedMovieId}
