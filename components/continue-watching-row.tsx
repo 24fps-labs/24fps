@@ -171,6 +171,10 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
                       onClick={() => void handlePlay(item)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
+                          if (e.target !== e.currentTarget) {
+                            e.stopPropagation();
+                            return;
+                          }
                           e.preventDefault();
                           void handlePlay(item);
                         }
