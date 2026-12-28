@@ -63,62 +63,84 @@ body {
   font-family: var(--font-geist-sans), system-ui, sans-serif;
 }
 
-*,
-*::before,
-*::after {
-  -ms-overflow-style: none;
-  scrollbar-width: none;
-}
-
-*::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
-}
-
+html,
+body,
+.overflow-y-auto,
+.overflow-x-auto,
+.overflow-auto,
 .scrollbar-hide {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
 
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+.overflow-y-auto::-webkit-scrollbar,
+.overflow-x-auto::-webkit-scrollbar,
+.overflow-auto::-webkit-scrollbar,
 .scrollbar-hide::-webkit-scrollbar {
   display: none;
+  width: 0;
+  height: 0;
 }
 
 .glass-panel {
-  @apply bg-background/60 backdrop-blur-md shadow-sm;
+  @apply bg-background/80 sm:bg-background/60 sm:backdrop-blur-md shadow-sm;
 }
 .glass-card {
-  @apply bg-card/40 backdrop-blur-lg shadow-sm transition-all duration-300;
+  @apply bg-card/85 sm:bg-card/40 sm:backdrop-blur-lg shadow-sm transition-colors duration-300;
 }
 .glass-card:hover {
-  @apply bg-card/60 shadow-lg;
+  @apply bg-card/90 sm:bg-card/60 shadow-lg;
+}
+
+.contain-card {
+  contain: layout paint style;
 }
 
 .font-display {
   font-family: var(--font-outfit), sans-serif;
 }
 
-html.dynamic-banner-theme body,
-html.dynamic-banner-theme main,
-html.dynamic-banner-theme .bg-background,
-html.dynamic-banner-theme .bg-card:not(:where(.navigable-card)),
-html.dynamic-banner-theme .bg-primary,
-html.dynamic-banner-theme .bg-muted {
-  transition:
-    background-color 650ms ease,
-    border-color 650ms ease,
-    color 500ms ease;
+@media (hover: hover) and (pointer: fine) {
+  html.dynamic-banner-theme:not(.is-scrolling) body,
+  html.dynamic-banner-theme:not(.is-scrolling) main,
+  html.dynamic-banner-theme:not(.is-scrolling) .bg-background,
+  html.dynamic-banner-theme:not(.is-scrolling) .bg-primary {
+    transition:
+      background-color 650ms ease,
+      border-color 650ms ease,
+      color 500ms ease;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   html.dynamic-banner-theme body,
   html.dynamic-banner-theme main,
   html.dynamic-banner-theme .bg-background,
-  html.dynamic-banner-theme .bg-card,
-  html.dynamic-banner-theme .bg-primary,
-  html.dynamic-banner-theme .bg-muted {
+  html.dynamic-banner-theme .bg-primary {
     transition: none;
+  }
+}
+
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (pointer: coarse) {
+  .skeleton-shimmer {
+    animation: skeleton-pulse 1.5s ease-in-out infinite;
+  }
+
+  .skeleton-shimmer::after {
+    animation: none;
+    display: none;
   }
 }
 

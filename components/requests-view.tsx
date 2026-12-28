@@ -406,7 +406,7 @@ export function RequestsView() {
           </Button>
         </div>
 
-        <Card className="border-border/60 bg-card/70 backdrop-blur-lg">
+        <Card className="border-border/60 bg-card/90">
           <CardContent className="p-4 sm:p-5 space-y-4">
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <div className="inline-flex items-center gap-1 bg-muted p-1 rounded-xl shrink-0 self-start">
@@ -499,6 +499,7 @@ export function RequestsView() {
                             alt={item.title}
                             className="h-full w-full object-cover"
                             loading="lazy"
+                            decoding="async"
                           />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-muted-foreground">
@@ -695,7 +696,7 @@ export function RequestsView() {
               return (
                 <Card
                   key={req.id}
-                  className="border-border/50 bg-card/60 backdrop-blur-sm transition-colors hover:border-border"
+                  className="border-border/50 bg-card/85 transition-colors hover:border-border"
                 >
                   <CardContent className="p-4 flex gap-3.5">
                     <div className="w-16 h-24 shrink-0 rounded-lg overflow-hidden bg-muted/40 border border-border/40">
@@ -706,6 +707,7 @@ export function RequestsView() {
                           alt={req.title}
                           className="h-full w-full object-cover"
                           loading="lazy"
+                          decoding="async"
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center text-muted-foreground">
@@ -836,7 +838,7 @@ export function RequestsView() {
           if (!open) setDialogTarget(null);
         }}
       >
-        <DialogContent className="sm:max-w-md bg-background/95 backdrop-blur-xl border-border/60">
+        <DialogContent className="sm:max-w-md bg-background/95 sm:backdrop-blur-xl border-border/60">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               {dialogTarget?.isUpvote ? (

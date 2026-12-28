@@ -1,6 +1,10 @@
-<h1 align="center">24fps</h1>
-
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./app/icon.png" />
+    <source media="(prefers-color-scheme: light)" srcset="./app/icon-dark.png" />
+    <img src="./app/icon-dark.png" alt="24fps" width="56" align="middle" />
+  </picture>
+  &nbsp;&nbsp;
   A curated Movies &amp; TV web app where we maintain media for the world.
 </p>
 

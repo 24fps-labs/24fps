@@ -1,33 +1,40 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 interface VirtualGridProps<T> {
   items: T[];
+  scrollRef?: RefObject<HTMLElement | null>;
   children: (item: T) => ReactNode;
 }
 
-const INITIAL_ROWS = { columns: 1, rowHeight: 0, startRow: 0, endRow: 30 };
+const INITIAL_ROWS = { columns: 2, rowHeight: 0, startRow: 0, endRow: 8 };
 
-export function VirtualGrid<T>({ items, children }: VirtualGridProps<T>) {
+export function VirtualGrid<T>({ items, scrollRef, children }: VirtualGridProps<T>) {
   const gridRef = useRef<HTMLDivElement>(null);
+  const metricsRef = useRef({ columns: 2, rowHeight: 0 });
+  const rafRef = useRef<number | null>(null);
   const [rows, setRows] = useState(INITIAL_ROWS);
 
   useLayoutEffect(() => {
     const grid = gridRef.current;
     if (!grid) return;
+    const scrollTarget = scrollRef?.current ?? window;
 
-    const update = () => {
-      const cardHeight = grid.firstElementChild?.getBoundingClientRect().height ?? 0;
-      if (cardHeight === 0) return;
+    const updateRange = () => {
+      const { columns, rowHeight } = metricsRef.current;
+      if (rowHeight === 0) return;
 
-      const style = getComputedStyle(grid);
-      const columns = style.gridTemplateColumns.split(" ").length;
-      const rowHeight = cardHeight + parseFloat(style.rowGap);
       const gridTop = grid.getBoundingClientRect().top;
       const viewport = window.innerHeight;
-      const startRow = Math.max(0, Math.floor((-gridTop - viewport) / rowHeight));
-      const endRow = Math.max(startRow + 1, Math.ceil((viewport * 2 - gridTop) / rowHeight));
+      const isNarrow = window.innerWidth < 640;
+      const overscanTop = isNarrow ? viewport * 0.6 : viewport;
+      const overscanBottom = isNarrow ? viewport * 1.1 : viewport * 1.6;
+      const startRow = Math.max(0, Math.floor((-gridTop - overscanTop) / rowHeight));
+      const endRow = Math.max(
+        startRow + 1,
+        Math.ceil((viewport + overscanBottom - gridTop) / rowHeight)
+      );
 
       setRows((prev) =>
         prev.columns === columns &&
@@ -39,17 +46,49 @@ export function VirtualGrid<T>({ items, children }: VirtualGridProps<T>) {
       );
     };
 
-    update();
-    const resizeObserver = new ResizeObserver(update);
-    resizeObserver.observe(grid);
-    window.addEventListener("scroll", update, { capture: true, passive: true });
-    window.addEventListener("resize", update);
-    return () => {
-      resizeObserver.disconnect();
-      window.removeEventListener("scroll", update, { capture: true });
-      window.removeEventListener("resize", update);
+    const measure = () => {
+      const firstChild = grid.firstElementChild;
+      const cardHeight = firstChild?.getBoundingClientRect().height ?? 0;
+      if (cardHeight === 0) return;
+
+      const style = getComputedStyle(grid);
+      const columns = Math.max(
+        1,
+        style.gridTemplateColumns.split(" ").filter(Boolean).length
+      );
+      const rowHeight = cardHeight + (parseFloat(style.rowGap) || 0);
+      metricsRef.current = { columns, rowHeight };
+      updateRange();
     };
-  }, []);
+
+    const onScroll = () => {
+      if (rafRef.current !== null) return;
+      rafRef.current = requestAnimationFrame(() => {
+        rafRef.current = null;
+        if (metricsRef.current.rowHeight === 0) {
+          measure();
+        } else {
+          updateRange();
+        }
+      });
+    };
+
+    measure();
+    const resizeObserver = new ResizeObserver(measure);
+    resizeObserver.observe(grid);
+    scrollTarget.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", measure, { passive: true });
+
+    return () => {
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      resizeObserver.disconnect();
+      scrollTarget.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", measure);
+    };
+  }, [scrollRef, items.length]);
 
   const { columns, rowHeight } = rows;
   const totalRows = Math.ceil(items.length / columns);

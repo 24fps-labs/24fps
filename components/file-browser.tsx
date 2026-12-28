@@ -1,6 +1,6 @@
 "use client";
 
-import { useDeferredValue, useEffect, useState, useCallback, useRef } from "react";
+import { memo, useDeferredValue, useEffect, useState, useCallback, useRef, type RefObject } from "react";
 import { MoviesGrid } from "@/components/movies-grid";
 import { TvShowsGrid } from "@/components/tv-shows-grid";
 import { ContinueWatchingRow } from "@/components/continue-watching-row";
@@ -41,6 +41,65 @@ interface FileBrowserProps {
   initialQuery?: string;
 }
 
+interface ActiveLibraryGridProps {
+  activeTab: "movies" | "tv";
+  movies: MovieGroup[];
+  tvShows: TvShowItem[];
+  isMoviesLoading: boolean;
+  isTvLoading: boolean;
+  playerProtocol: string;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  selectedMovieId: number | null;
+  selectedShowId: number | null;
+  onSelectMovie: (mediaId: number | null) => void;
+  onSelectShow: (mediaId: number | null) => void;
+}
+
+const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
+  activeTab,
+  movies,
+  tvShows,
+  isMoviesLoading,
+  isTvLoading,
+  playerProtocol,
+  scrollRef,
+  selectedMovieId,
+  selectedShowId,
+  onSelectMovie,
+  onSelectShow,
+}: ActiveLibraryGridProps) {
+  const searchQuery = useFileStore((s) => s.searchQuery);
+  const debouncedSearchQuery = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
+  const appliedSearchQuery = searchQuery.trim() === "" ? "" : debouncedSearchQuery;
+  const deferredSearchQuery = useDeferredValue(appliedSearchQuery);
+
+  if (activeTab === "movies") {
+    return (
+      <MoviesGrid
+        movies={movies}
+        isLoading={isMoviesLoading}
+        searchQuery={deferredSearchQuery}
+        playerProtocol={playerProtocol}
+        scrollRef={scrollRef}
+        selectedMovieId={selectedMovieId}
+        onSelectMovie={onSelectMovie}
+      />
+    );
+  }
+
+  return (
+    <TvShowsGrid
+      shows={tvShows}
+      isLoading={isTvLoading}
+      searchQuery={deferredSearchQuery}
+      playerProtocol={playerProtocol}
+      scrollRef={scrollRef}
+      selectedShowId={selectedShowId}
+      onSelectShow={onSelectShow}
+    />
+  );
+});
+
 export function FileBrowser({
   userId,
   playerProtocol,
@@ -50,7 +109,7 @@ export function FileBrowser({
 }: FileBrowserProps) {
   const activeTab = useFileStore((s) => s.activeTab);
   const selectedShowId = useFileStore((s) => s.selectedShowId);
-  const searchQuery = useFileStore((s) => s.searchQuery);
+  const hasSearchQuery = useFileStore((s) => s.searchQuery.trim().length > 0);
   const dynamicBannerColors = useFileStore((s) => s.dynamicBannerColors);
   const setActiveTab = useFileStore((s) => s.setActiveTab);
   const hydrateActiveTab = useFileStore((s) => s.hydrateActiveTab);
@@ -63,6 +122,11 @@ export function FileBrowser({
   const loadAbortRef = useRef<AbortController | null>(null);
   const loadSeqRef = useRef(0);
   const lastLoadAtRef = useRef(0);
+  const navThresholdRef = useRef(0);
+  const scrollRafRef = useRef<number | null>(null);
+  const scrollSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollingClassTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastScrollTopRef = useRef(0);
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
@@ -74,9 +138,6 @@ export function FileBrowser({
   useEffect(() => {
     loadedTabsRef.current = loadedTabs;
   }, [loadedTabs]);
-  const debouncedSearchQuery = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
-  const appliedSearchQuery = searchQuery.trim() === "" ? "" : debouncedSearchQuery;
-  const deferredSearchQuery = useDeferredValue(appliedSearchQuery);
 
   useEffect(() => {
     let cancelled = false;
@@ -112,20 +173,31 @@ export function FileBrowser({
     [setSelectedShowId]
   );
 
-  const showBanner = searchQuery.trim() === "";
+  const showBanner = !hasSearchQuery;
   const showBannerRef = useRef(showBanner);
   useEffect(() => {
     showBannerRef.current = showBanner;
   }, [showBanner]);
 
+  const measureNavThreshold = useCallback(() => {
+    const contentEl = contentStartRef.current;
+    if (!contentEl || !showBannerRef.current) {
+      navThresholdRef.current = 0;
+      return;
+    }
+    navThresholdRef.current = Math.max(0, contentEl.offsetTop * 0.5);
+  }, []);
+
   const syncNavScrolled = useCallback(
     (top: number, force = false) => {
-      const contentEl = contentStartRef.current;
-      if (!contentEl || !showBannerRef.current) {
-        setIsNavScrolled(true);
-        return;
+      if (!showBannerRef.current || navThresholdRef.current === 0) {
+        if (!showBannerRef.current) {
+          setIsNavScrolled(true);
+          return;
+        }
+        measureNavThreshold();
       }
-      const threshold = Math.max(0, contentEl.offsetTop * 0.5);
+      const threshold = navThresholdRef.current;
       if (force) {
         setIsNavScrolled(top >= threshold);
         return;
@@ -134,10 +206,11 @@ export function FileBrowser({
       if (!prev && top >= threshold) setIsNavScrolled(true);
       else if (prev && top < Math.max(0, threshold - 24)) setIsNavScrolled(false);
     },
-    [setIsNavScrolled]
+    [setIsNavScrolled, measureNavThreshold]
   );
 
   useEffect(() => {
+    measureNavThreshold();
     if (!isLoading && scrollRef.current) {
       const savedScroll = sessionStorage.getItem(`webdoma_scroll_${activeTab}`);
       if (savedScroll) {
@@ -145,6 +218,7 @@ export function FileBrowser({
           if (scrollRef.current) {
             const top = parseInt(savedScroll, 10);
             scrollRef.current.scrollTop = top;
+            measureNavThreshold();
             syncNavScrolled(top, true);
           }
         });
@@ -154,15 +228,42 @@ export function FileBrowser({
     } else if (scrollRef.current) {
       syncNavScrolled(scrollRef.current.scrollTop, true);
     }
-  }, [isLoading, activeTab, showBanner, syncNavScrolled]);
+  }, [isLoading, activeTab, showBanner, measureNavThreshold, syncNavScrolled]);
 
   useEffect(() => {
     const handleResize = () => {
+      measureNavThreshold();
       if (scrollRef.current) syncNavScrolled(scrollRef.current.scrollTop, true);
     };
-    window.addEventListener("resize", handleResize);
+    window.addEventListener("resize", handleResize, { passive: true });
     return () => window.removeEventListener("resize", handleResize);
-  }, [syncNavScrolled]);
+  }, [measureNavThreshold, syncNavScrolled]);
+
+  useEffect(() => {
+    const tab = activeTab;
+    const node = scrollRef.current;
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+      if (scrollSaveTimerRef.current !== null) {
+        clearTimeout(scrollSaveTimerRef.current);
+        scrollSaveTimerRef.current = null;
+        if (node && node.scrollHeight > node.clientHeight) {
+          sessionStorage.setItem(
+            `webdoma_scroll_${tab}`,
+            lastScrollTopRef.current.toString()
+          );
+        }
+      }
+      if (scrollingClassTimerRef.current !== null) {
+        clearTimeout(scrollingClassTimerRef.current);
+        scrollingClassTimerRef.current = null;
+      }
+      document.documentElement.classList.remove("is-scrolling");
+    };
+  }, [activeTab]);
 
   useEffect(() => {
     return () => {
@@ -175,12 +276,41 @@ export function FileBrowser({
     if (!el) return;
 
     const top = el.scrollTop;
-    syncNavScrolled(top);
+    lastScrollTopRef.current = top;
+
+    if (!document.documentElement.classList.contains("is-scrolling")) {
+      document.documentElement.classList.add("is-scrolling");
+    }
+    if (scrollingClassTimerRef.current !== null) {
+      clearTimeout(scrollingClassTimerRef.current);
+    }
+    scrollingClassTimerRef.current = setTimeout(() => {
+      scrollingClassTimerRef.current = null;
+      document.documentElement.classList.remove("is-scrolling");
+    }, 150);
+
+    if (scrollRafRef.current === null) {
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        syncNavScrolled(lastScrollTopRef.current);
+      });
+    }
 
     if (!isLoading) {
-      if (el.scrollHeight > el.clientHeight) {
-        sessionStorage.setItem(`webdoma_scroll_${activeTab}`, top.toString());
+      if (scrollSaveTimerRef.current !== null) {
+        clearTimeout(scrollSaveTimerRef.current);
       }
+      const tab = activeTab;
+      scrollSaveTimerRef.current = setTimeout(() => {
+        scrollSaveTimerRef.current = null;
+        const node = scrollRef.current;
+        if (node && node.scrollHeight > node.clientHeight) {
+          sessionStorage.setItem(
+            `webdoma_scroll_${tab}`,
+            lastScrollTopRef.current.toString()
+          );
+        }
+      }, 250);
     }
   }, [activeTab, isLoading, syncNavScrolled]);
 
@@ -511,19 +641,31 @@ export function FileBrowser({
     }
 
     let cancelled = false;
+    let idleId: number | null = null;
+    let timerId: number | null = null;
     document.documentElement.classList.add("dynamic-banner-theme");
 
-    extractBannerThemeColors(sourceUrl).then((palette) => {
-      if (cancelled) return;
-      if (palette) {
-        applyThemeColors(palette);
-      } else {
-        applyThemeColors(getStoredCustomThemeColors());
-      }
-    });
+    const run = () => {
+      extractBannerThemeColors(sourceUrl).then((palette) => {
+        if (cancelled) return;
+        if (palette) {
+          applyThemeColors(palette);
+        } else {
+          applyThemeColors(getStoredCustomThemeColors());
+        }
+      });
+    };
+
+    if (typeof window.requestIdleCallback === "function") {
+      idleId = window.requestIdleCallback(run, { timeout: 600 });
+    } else {
+      timerId = window.setTimeout(run, 120);
+    }
 
     return () => {
       cancelled = true;
+      if (idleId !== null) window.cancelIdleCallback(idleId);
+      if (timerId !== null) window.clearTimeout(timerId);
     };
   }, [dynamicBannerColors, showBanner, activeBannerItem]);
 
@@ -568,25 +710,19 @@ export function FileBrowser({
           <ContinueWatchingRow playerProtocol={playerProtocol} />
         </div>
 
-        {activeTab === "movies" ? (
-          <MoviesGrid
-            movies={movies}
-            isLoading={isMoviesLoading}
-            searchQuery={deferredSearchQuery}
-            playerProtocol={playerProtocol}
-            selectedMovieId={selectedMovieId}
-            onSelectMovie={handleSelectMovie}
-          />
-        ) : (
-          <TvShowsGrid
-            shows={tvShows}
-            isLoading={isTvLoading}
-            searchQuery={deferredSearchQuery}
-            playerProtocol={playerProtocol}
-            selectedShowId={selectedShowId}
-            onSelectShow={handleSelectShow}
-          />
-        )}
+        <ActiveLibraryGrid
+          activeTab={activeTab}
+          movies={movies}
+          tvShows={tvShows}
+          isMoviesLoading={isMoviesLoading}
+          isTvLoading={isTvLoading}
+          playerProtocol={playerProtocol}
+          scrollRef={scrollRef}
+          selectedMovieId={selectedMovieId}
+          selectedShowId={selectedShowId}
+          onSelectMovie={handleSelectMovie}
+          onSelectShow={handleSelectShow}
+        />
       </div>
     </div>
   );
