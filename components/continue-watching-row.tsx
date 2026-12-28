@@ -282,7 +282,7 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
                         </div>
                       )}
 
-                      {!item.up_next && item.percent > 0 && (
+                      {item.percent > 0 && (
                         <div className="pointer-events-none absolute inset-x-0 bottom-0 h-0.75 bg-black/50">
                           <div
                             className="h-full bg-primary"

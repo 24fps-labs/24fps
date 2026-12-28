@@ -910,12 +910,16 @@ interface VisibleTvFileRow {
   year: string | null;
   episode_title: string | null;
   still_url: string | null;
+  position_seconds: number | null;
+  duration_seconds: number | null;
+  completed: boolean | null;
   torbox_account_id: number;
   torbox_torrent_id: number;
   torbox_file_id: number;
 }
 
 async function getVisibleTvFiles(
+  userId: number,
   mediaIds?: number[]
 ): Promise<VisibleTvFileRow[]> {
   if (mediaIds && mediaIds.length === 0) return [];
@@ -940,6 +944,9 @@ async function getVisibleTvFiles(
       m.year,
       e.episode_title,
       e.still_url,
+      w.position_seconds,
+      w.duration_seconds,
+      w.completed,
       a.id AS torbox_account_id,
       t.torbox_torrent_id AS torbox_torrent_id,
       f.torbox_file_id AS torbox_file_id
@@ -951,6 +958,8 @@ async function getVisibleTvFiles(
       ON e.media_id = m.id
      AND e.season_number = f.season_number
      AND e.episode_number = f.episode_number
+    LEFT JOIN user_watch_progress w
+      ON w.user_id = ${userId} AND w.file_id = f.id
     WHERE a.is_active = true
       AND m.media_type = 'tv'
       AND m.is_hidden = false
@@ -963,18 +972,21 @@ async function getVisibleTvFiles(
   return (result.rows as unknown as VisibleTvFileRow[]) || [];
 }
 
+function coversEpisode(f: VisibleTvFileRow, season: number, episode: number): boolean {
+  return (
+    (f.season_number ?? 1) === season &&
+    (f.episode_number ?? 0) <= episode &&
+    (f.episode_end_number ?? f.episode_number ?? 0) >= episode
+  );
+}
+
 function findNextFromTvFiles(
   files: VisibleTvFileRow[],
   curSeason: number,
   curEndEpisode: number
 ): { file: VisibleTvFileRow; season: number; episode: number } | null {
   const nextEp = curEndEpisode + 1;
-  let file = files.find(
-    (f) =>
-      (f.season_number ?? 1) === curSeason &&
-      (f.episode_number ?? 0) <= nextEp &&
-      (f.episode_end_number ?? f.episode_number ?? 0) >= nextEp
-  );
+  let file = files.find((f) => coversEpisode(f, curSeason, nextEp));
   if (file) return { file, season: curSeason, episode: nextEp };
 
   file = files.find(
@@ -1013,7 +1025,7 @@ export async function findNextEpisodeForFile(
       return null;
     }
 
-    const showFiles = await getVisibleTvFiles([current.mediaId]);
+    const showFiles = await getVisibleTvFiles(userId, [current.mediaId]);
     const next = findNextFromTvFiles(
       showFiles,
       current.seasonNumber ?? 1,
@@ -1119,7 +1131,7 @@ export async function getContinueWatching(
     const completedMediaIds = completedTv.map((row) => row.media_id);
     const tvFiles =
       completedMediaIds.length > 0
-        ? await getVisibleTvFiles(completedMediaIds)
+        ? await getVisibleTvFiles(userId, completedMediaIds)
         : [];
 
     const filesByMedia = new Map<number, VisibleTvFileRow[]>();
@@ -1193,7 +1205,14 @@ export async function getContinueWatching(
       );
       if (!next) continue;
 
-      const { file, season, episode } = next;
+      const { season, episode } = next;
+      const startedFile = showFiles.find(
+        (f) =>
+          coversEpisode(f, season, episode) && !f.completed && (f.position_seconds ?? 0) > 0
+      );
+      const file = startedFile ?? next.file;
+      const position = startedFile?.position_seconds ?? 0;
+      const duration = startedFile?.duration_seconds ?? null;
       mergeCard(`tv:${mediaId}`, {
         file_id: file.file_id,
         media_id: file.media_id,
@@ -1206,9 +1225,9 @@ export async function getContinueWatching(
         poster_url: file.poster_url,
         backdrop_url: file.still_url || file.backdrop_url || file.poster_url,
         year: file.year,
-        position_seconds: 0,
-        duration_seconds: null,
-        percent: 0,
+        position_seconds: position,
+        duration_seconds: duration,
+        percent: computePercent(position, duration),
         last_updated: toIso(completedRow.last_updated),
         up_next: true,
       });
