@@ -1,6 +1,6 @@
-<h1 align="center">24fps</h1>
-
 <p align="center">
+  <img src="./app/icon.png" alt="24fps" width="56" align="middle" />
+  &nbsp;&nbsp;
   A curated Movies &amp; TV web app where we maintain media for the world.
 </p>
 
