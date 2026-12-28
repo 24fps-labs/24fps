@@ -642,6 +642,8 @@ export function FileBrowser({
         }
       }
 
+      if (e.key === " " && activeEl?.closest("button, a")) return;
+
       if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const searchInput = document.getElementById("global-search-input") as HTMLInputElement;
         searchInput?.focus();
