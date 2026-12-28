@@ -437,12 +437,17 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) {
+        toast.error("Logout failed");
+        return;
+      }
+
       await clearPersistedUserData();
       setSearchHistory([]);
       setTypedQuery("");
       setActiveHistoryIndex(-1);
 
-      await fetch("/api/auth/logout", { method: "POST" });
       toast.success("Logged out");
       router.push("/login");
       router.refresh();
