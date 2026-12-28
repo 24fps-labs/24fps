@@ -108,8 +108,10 @@ export function SettingsClient({
     setIsSaving(true);
     try {
       localStorage.setItem("24fps-player-protocol", playerProtocol);
-      if (customTemplate) {
+      if (customTemplate.trim()) {
         localStorage.setItem("24fps-custom-template", customTemplate);
+      } else {
+        localStorage.removeItem("24fps-custom-template");
       }
 
       const res = await fetch("/api/auth/settings", {
