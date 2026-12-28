@@ -1521,7 +1521,7 @@ export async function createOrVoteMediaRequest(
       userNote: noteTrimmed,
     });
 
-    if (noteTrimmed) {
+    if (params.userNote != null) {
       await voteInsert.onConflictDoUpdate({
         target: [mediaRequestVotes.requestId, mediaRequestVotes.userId],
         set: { userNote: noteTrimmed },
