@@ -20,6 +20,7 @@
 # production
 /build
 /data
+/logs
 /temp
 
 # misc

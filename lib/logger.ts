@@ -1,8 +1,13 @@
+import fs from "fs";
+import path from "path";
 import pino, {
   type DestinationStream,
   type Logger,
   type LoggerOptions,
 } from "pino";
+
+export const DEFAULT_LOG_FILE_PATH = path.resolve(process.cwd(), "logs", "app.log");
+export const DEFAULT_LOG_MAX_ENTRIES = 1000;
 
 const VALID_LEVELS = new Set([
   "fatal",
@@ -287,10 +292,101 @@ export function safeErrorSerializer(
   return cleaned;
 }
 
+export function resolveMaxLogEntries(override?: number | string): number {
+  const raw =
+    override !== undefined ? String(override) : (process.env.LOG_MAX_ENTRIES ?? "");
+  const candidate = raw.trim();
+  if (/^\d+$/.test(candidate)) {
+    const parsed = Number.parseInt(candidate, 10);
+    if (Number.isSafeInteger(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return DEFAULT_LOG_MAX_ENTRIES;
+}
+
+function countNonEmptyLines(value: string): number {
+  return value.split(/\r?\n/).filter((line) => line.length > 0).length;
+}
+
+export function createRotatingFileDestination(
+  filePath: string,
+  maxEntries: number = resolveMaxLogEntries()
+): DestinationStream {
+  const limit = resolveMaxLogEntries(maxEntries);
+  const dir = path.dirname(filePath);
+  let lineCount: number | null = null;
+
+  const ensureDir = () => {
+    fs.mkdirSync(dir, { recursive: true });
+  };
+
+  const append = (payload: string) => {
+    try {
+      fs.appendFileSync(filePath, payload, "utf8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        ensureDir();
+        fs.appendFileSync(filePath, payload, "utf8");
+        return;
+      }
+      throw error;
+    }
+  };
+
+  const trimToLimit = () => {
+    const content = fs.readFileSync(filePath, "utf8");
+    const lines = content.split(/\r?\n/).filter((line) => line.length > 0);
+    if (lines.length <= limit) {
+      lineCount = lines.length;
+      return;
+    }
+    const kept = lines.slice(-limit);
+    const tmpPath = `${filePath}.${process.pid}.${crypto.randomUUID()}.tmp`;
+    try {
+      fs.writeFileSync(tmpPath, `${kept.join("\n")}\n`, "utf8");
+      fs.renameSync(tmpPath, filePath);
+      lineCount = kept.length;
+    } catch (error) {
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {}
+      throw error;
+    }
+  };
+
+  return {
+    write(chunk: string) {
+      if (!chunk) {
+        return;
+      }
+      const payload = chunk.endsWith("\n") ? chunk : `${chunk}\n`;
+      const incomingLines = countNonEmptyLines(payload);
+      if (incomingLines === 0) {
+        return;
+      }
+
+      if (lineCount === null) {
+        ensureDir();
+      }
+
+      append(payload);
+
+      if (lineCount === null || lineCount + incomingLines > limit) {
+        trimToLimit();
+      } else {
+        lineCount += incomingLines;
+      }
+    },
+  };
+}
+
 export interface CreateLoggerOptions {
   level?: string;
   name?: string;
   destination?: DestinationStream;
+  logFilePath?: string;
+  maxEntries?: number;
 }
 
 export function createLogger(options: CreateLoggerOptions = {}): Logger {
@@ -325,7 +421,14 @@ export function createLogger(options: CreateLoggerOptions = {}): Logger {
     },
   };
 
-  return options.destination ? pino(pinoOptions, options.destination) : pino(pinoOptions);
+  const destination =
+    options.destination ??
+    createRotatingFileDestination(
+      options.logFilePath ?? DEFAULT_LOG_FILE_PATH,
+      resolveMaxLogEntries(options.maxEntries)
+    );
+
+  return pino(pinoOptions, destination);
 }
 
 const globalForLogger = globalThis as unknown as {

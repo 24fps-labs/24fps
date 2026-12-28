@@ -6,47 +6,54 @@ const TITLE_WIDTHS = ["w-4/5", "w-3/5", "w-11/12", "w-2/3", "w-3/4"];
 
 export function LoginFormSkeleton() {
   return (
-    <Card
+    <div
       role="status"
       aria-label="Loading sign in"
-      className="relative z-10 w-full max-w-md border-border/50 bg-card/80 backdrop-blur-xl shadow-2xl shadow-primary/5"
+      className="relative z-10 w-full max-w-[420px] flex flex-col items-center"
     >
       <span className="sr-only">Loading...</span>
-      <CardHeader className="text-center space-y-2 items-center">
-        <Skeleton className="w-12 h-12 rounded-xl mb-2" />
-        <Skeleton className="h-7 w-44 rounded-md" />
-        <Skeleton className="h-4 w-72 max-w-full rounded-md" />
-      </CardHeader>
+      <Skeleton className="mb-7 sm:mb-8 w-20 sm:w-[92px] aspect-[945/834] rounded-2xl bg-foreground/[0.06]" />
 
-      <CardContent className="space-y-4">
-        <div className="grid w-full grid-cols-2 gap-1 rounded-lg bg-muted/60 p-1">
-          <Skeleton className="h-7 w-full rounded-md" />
-          <Skeleton className="h-7 w-full rounded-md bg-transparent" />
+      <div className="w-full rounded-2xl border-0 bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--menu-shadow)]">
+        <div className="flex flex-col items-center space-y-2 px-6 pt-7 pb-5 sm:px-7">
+          <Skeleton className="h-7 w-40 rounded-md" />
+          <Skeleton className="h-4 w-64 max-w-full rounded-md" />
         </div>
 
-        <div className="space-y-4 pt-1">
-          <div className="space-y-2">
-            <Skeleton className="h-4 w-20 rounded-md" />
-            <Skeleton className="h-10 w-full rounded-md" />
+        <div className="space-y-5 px-6 pb-7 sm:px-7">
+          <div className="grid h-10 w-full grid-cols-2 gap-1 rounded-xl bg-muted/80 p-1">
+            <Skeleton className="h-full w-full rounded-lg" />
+            <Skeleton className="h-full w-full rounded-lg bg-transparent" />
           </div>
-          <div className="space-y-2">
-            <Skeleton className="h-4 w-20 rounded-md" />
-            <Skeleton className="h-10 w-full rounded-md" />
-          </div>
-        </div>
 
-        <Skeleton className="h-10 w-full rounded-md mt-2" />
-      </CardContent>
-    </Card>
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Skeleton className="h-3.5 w-16 rounded-md" />
+              <Skeleton className="h-11 w-full rounded-xl" />
+            </div>
+            <div className="space-y-2">
+              <Skeleton className="h-3.5 w-16 rounded-md" />
+              <Skeleton className="h-11 w-full rounded-xl" />
+            </div>
+          </div>
+
+          <Skeleton className="mt-1 h-11 w-full rounded-xl" />
+        </div>
+      </div>
+    </div>
   );
 }
 
 export function LoginSkeleton() {
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-background relative overflow-hidden">
-      <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
-        <div className="absolute -top-1/2 -right-1/4 w-[600px] h-[600px] rounded-full bg-primary/5 blur-3xl" />
-        <div className="absolute -bottom-1/2 -left-1/4 w-[600px] h-[600px] rounded-full bg-primary/5 blur-3xl" />
+    <div className="min-h-screen flex items-center justify-center px-4 py-10 sm:p-6 bg-background relative overflow-hidden">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 overflow-hidden"
+      >
+        <div className="absolute -top-32 left-1/2 h-[420px] w-[760px] -translate-x-1/2 rounded-full bg-primary/10 blur-[120px]" />
+        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_30%,transparent_0%,rgba(0,0,0,0.42)_100%)]" />
+        <div className="absolute -bottom-48 left-1/2 h-[320px] w-[620px] -translate-x-1/2 rounded-full bg-primary/6 blur-[110px]" />
       </div>
       <LoginFormSkeleton />
     </div>
@@ -58,15 +65,20 @@ export function NavbarSkeleton({ variant = "bar" }: { variant?: "split" | "bar" 
     return (
       <header
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 top-3 z-40 flex items-center justify-between px-4 md:px-6"
+        className="pointer-events-none fixed inset-x-0 top-3 z-40 flex justify-center px-4 md:px-6"
       >
-        <div className="flex items-center gap-1 rounded-2xl bg-[var(--menu-surface)] p-[5px] backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]">
-          <Skeleton className="h-[30px] w-20 rounded-lg" />
-          <Skeleton className="h-[30px] w-[74px] rounded-lg" />
-        </div>
-        <div className="flex items-center gap-1.5 rounded-2xl bg-[var(--menu-surface)] p-1 backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]">
-          <Skeleton className="h-8 w-8 rounded-xl" />
-          <Skeleton className="h-8 w-12 rounded-full" />
+        <div className="flex w-full items-center justify-between gap-1.5 rounded-2xl bg-[var(--menu-surface)] px-1.5 py-1.5 backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)] min-[560px]:gap-3 min-[560px]:bg-transparent min-[560px]:p-0 min-[560px]:shadow-none min-[560px]:backdrop-blur-none">
+          <div className="flex items-center gap-1 rounded-2xl bg-transparent p-0 min-[560px]:bg-[var(--menu-surface)] min-[560px]:p-[5px] min-[560px]:backdrop-blur-2xl min-[560px]:[box-shadow:var(--nav-shadow-idle)]">
+            <Skeleton className="ml-1 mr-1 h-[20px] w-[23px] rounded-md min-[560px]:ml-1.5 min-[560px]:mr-[11px] min-[560px]:h-[22px] min-[560px]:w-[25px]" />
+            <div className="flex items-center gap-0.5 rounded-xl bg-muted/80 p-0.5 min-[560px]:gap-1 min-[560px]:rounded-none min-[560px]:bg-transparent min-[560px]:p-0">
+              <Skeleton className="h-[30px] w-[78px] rounded-lg min-[560px]:w-20" />
+              <Skeleton className="h-[30px] w-[74px] rounded-lg" />
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5 rounded-2xl bg-transparent p-0 min-[560px]:bg-[var(--menu-surface)] min-[560px]:p-1 min-[560px]:backdrop-blur-2xl min-[560px]:[box-shadow:var(--nav-shadow-idle)]">
+            <Skeleton className="h-9 w-9 rounded-xl min-[560px]:h-8 min-[560px]:w-8" />
+            <Skeleton className="h-9 w-14 rounded-full min-[560px]:h-8 min-[560px]:w-12" />
+          </div>
         </div>
       </header>
     );
@@ -79,9 +91,12 @@ export function NavbarSkeleton({ variant = "bar" }: { variant?: "split" | "bar" 
     >
       <div className="flex w-full max-w-[1080px] items-center justify-between gap-3 rounded-2xl bg-[var(--menu-surface)] px-2 py-1.5 backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]">
         <div className="flex flex-1 items-center justify-between gap-2 sm:gap-3 min-w-0">
-          <div className="flex items-center gap-1 rounded-xl bg-muted/80 p-[3px] shrink-0">
-            <Skeleton className="h-[30px] w-20 rounded-lg" />
-            <Skeleton className="h-[30px] w-[74px] rounded-lg" />
+          <div className="flex items-center gap-2.5 shrink-0">
+            <Skeleton className="ml-1.5 h-[22px] w-[25px] rounded-md" />
+            <div className="flex items-center gap-1 rounded-xl bg-muted/80 p-[3px] shrink-0">
+              <Skeleton className="h-[30px] w-20 rounded-lg" />
+              <Skeleton className="h-[30px] w-[74px] rounded-lg" />
+            </div>
           </div>
           <Skeleton className="hidden sm:block h-9 flex-1 max-w-sm rounded-xl" />
           <Skeleton className="sm:hidden h-9 w-9 rounded-xl shrink-0" />

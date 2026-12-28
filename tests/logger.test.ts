@@ -1,9 +1,15 @@
 import { describe, expect, test } from "bun:test";
+import fs from "fs";
+import os from "os";
+import path from "path";
 import { PassThrough } from "stream";
 import {
+  DEFAULT_LOG_MAX_ENTRIES,
   createLogger,
+  createRotatingFileDestination,
   createRouteLogger,
   resolveLogLevel,
+  resolveMaxLogEntries,
   safeErrorSerializer,
   sanitizeRequestPath,
   scrubSensitiveString,
@@ -195,5 +201,102 @@ describe("Pino structured logger and credential scrubbing", () => {
     expect(resolveLogLevel("DEBUG")).toBe("debug");
     expect(resolveLogLevel("warn")).toBe("warn");
     expect(resolveLogLevel("invalid-level")).toBe("silent");
+  });
+
+  test("resolveMaxLogEntries validates overrides, env var, and defaults", () => {
+    const previous = process.env.LOG_MAX_ENTRIES;
+    try {
+      delete process.env.LOG_MAX_ENTRIES;
+      expect(resolveMaxLogEntries()).toBe(DEFAULT_LOG_MAX_ENTRIES);
+      expect(resolveMaxLogEntries(25)).toBe(25);
+      expect(resolveMaxLogEntries(" 40 ")).toBe(40);
+      expect(resolveMaxLogEntries(0)).toBe(DEFAULT_LOG_MAX_ENTRIES);
+      expect(resolveMaxLogEntries(-5)).toBe(DEFAULT_LOG_MAX_ENTRIES);
+      expect(resolveMaxLogEntries("12.5")).toBe(DEFAULT_LOG_MAX_ENTRIES);
+      expect(resolveMaxLogEntries("100abc")).toBe(DEFAULT_LOG_MAX_ENTRIES);
+      expect(resolveMaxLogEntries("99999999999999999999999")).toBe(DEFAULT_LOG_MAX_ENTRIES);
+
+      process.env.LOG_MAX_ENTRIES = "75";
+      expect(resolveMaxLogEntries()).toBe(75);
+
+      process.env.LOG_MAX_ENTRIES = "invalid";
+      expect(resolveMaxLogEntries()).toBe(DEFAULT_LOG_MAX_ENTRIES);
+    } finally {
+      if (previous === undefined) {
+        delete process.env.LOG_MAX_ENTRIES;
+      } else {
+        process.env.LOG_MAX_ENTRIES = previous;
+      }
+    }
+  });
+
+  test("writes logs to file instead of stdout and retains only the latest maxEntries", () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "24fps-logger-test-"));
+    const logFilePath = path.join(tempDir, "nested", "app.log");
+    const originalStdoutWrite = process.stdout.write.bind(process.stdout);
+    const stdoutChunks: string[] = [];
+
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+      stdoutChunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf8"));
+      return true;
+    }) as typeof process.stdout.write;
+
+    try {
+      const log = createLogger({ level: "info", logFilePath, maxEntries: 3 });
+      expect(fs.existsSync(logFilePath)).toBe(false);
+
+      for (let i = 1; i <= 6; i += 1) {
+        log.info({ seq: i }, `entry-${i}`);
+      }
+
+      expect(stdoutChunks).toHaveLength(0);
+      const entries = fs
+        .readFileSync(logFilePath, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+      expect(entries).toHaveLength(3);
+      expect(entries.map((entry) => entry.seq)).toEqual([4, 5, 6]);
+      expect(entries.map((entry) => entry.msg)).toEqual(["entry-4", "entry-5", "entry-6"]);
+
+      const restartedLog = createLogger({ level: "info", logFilePath, maxEntries: 2 });
+      restartedLog.info({ seq: 7 }, "entry-7");
+
+      const restartedEntries = fs
+        .readFileSync(logFilePath, "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+
+      expect(restartedEntries).toHaveLength(2);
+      expect(restartedEntries.map((entry) => entry.seq)).toEqual([6, 7]);
+    } finally {
+      process.stdout.write = originalStdoutWrite;
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("rotating file destination handles single-entry limit, multiline chunks, and deleted directory", () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "24fps-logger-edge-"));
+    const logDir = path.join(tempDir, "logs");
+    const logFilePath = path.join(logDir, "app.log");
+
+    try {
+      const single = createRotatingFileDestination(logFilePath, 1);
+      single.write('{"n":1}\n');
+      single.write('{"n":2}');
+      expect(fs.readFileSync(logFilePath, "utf8")).toBe('{"n":2}\n');
+
+      const multi = createRotatingFileDestination(logFilePath, 2);
+      multi.write('{"n":3}\n{"n":4}\n{"n":5}\n');
+      expect(fs.readFileSync(logFilePath, "utf8")).toBe('{"n":4}\n{"n":5}\n');
+
+      fs.rmSync(logDir, { recursive: true, force: true });
+      multi.write('{"n":6}\n');
+      expect(fs.readFileSync(logFilePath, "utf8")).toBe('{"n":6}\n');
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
   });
 });

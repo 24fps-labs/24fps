@@ -38,6 +38,7 @@ bun run dev
 | `TMDB_API_KEY` | TMDB API key for title request search and backdrop fallback |
 | `TB_SB_ANON_KEY` | Anon key used for media backend authentication |
 | `LOG_LEVEL` | Optional Pino log level (default: `info`) |
+| `LOG_MAX_ENTRIES` | Maximum number of latest log entries kept in `logs/app.log` (default: `300`) |
 
 ### Scripts
 

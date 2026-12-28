@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type FocusEvent, type FormEvent, type KeyboardEvent } from "react";
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import appIcon from "@/app/icon.png";
 import {
   ChevronDown,
   Film,
@@ -45,18 +47,21 @@ interface TopNavbarProps {
 
 const emptySubscribe = () => () => {};
 
-function useIsMobile(): boolean {
-  return useSyncExternalStore(
-    (onStoreChange) => {
+function useMediaQuery(query: string): boolean {
+  const subscribe = useCallback(
+    (onStoreChange: () => void) => {
       if (typeof window === "undefined") return () => {};
-      const mq = window.matchMedia("(max-width: 639px)");
+      const mq = window.matchMedia(query);
       mq.addEventListener("change", onStoreChange);
       return () => mq.removeEventListener("change", onStoreChange);
     },
+    [query]
+  );
+
+  return useSyncExternalStore(
+    subscribe,
     () =>
-      typeof window !== "undefined"
-        ? window.matchMedia("(max-width: 639px)").matches
-        : false,
+      typeof window !== "undefined" ? window.matchMedia(query).matches : false,
     () => false
   );
 }
@@ -95,7 +100,8 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
     () => true,
     () => false
   );
-  const isMobile = useIsMobile();
+  const isMobile = useMediaQuery("(max-width: 639px)");
+  const isNarrow = useMediaQuery("(max-width: 559px)");
   const headerRef = useRef<HTMLElement>(null);
   const searchContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -169,14 +175,15 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
   const hasQuery = Boolean(searchQuery);
   const mobileSearchExpanded = mobileSearchOpen || searchFocused || hasQuery;
   const desktopSearchExpanded = searchFocused || hasQuery;
-  const splitMode = isHome && !scrolled;
+  const splitMode = isHome && !scrolled && !isNarrow;
   const compactHeight = scrolled && !splitMode;
   const showProfileName = !splitMode && !scrolled;
   const splitSearchExpanded = searchFocused || hasQuery || mobileSearchOpen;
   const showCompactTrigger = splitMode
     ? !splitSearchExpanded
     : isMobile && !mobileSearchExpanded;
-  const hideNavForMobileSearch = !splitMode && isMobile && mobileSearchExpanded;
+  const hideNavForMobileSearch =
+    isMobile && (splitMode ? splitSearchExpanded : mobileSearchExpanded);
   const showClearButton = hasQuery || splitSearchExpanded || (isMobile && mobileSearchExpanded);
   const searchHeight = splitMode ? 32 : compactHeight ? 32 : 36;
   const outerMaxWidth = splitMode
@@ -185,13 +192,15 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
       : 2400
     : scrolled || isHome
       ? headerWidth > 0
-        ? Math.min(680, headerWidth)
-        : 680
+        ? Math.min(720, headerWidth)
+        : 720
       : headerWidth > 0
         ? Math.min(1080, headerWidth)
         : 1080;
   const mobileExpandedWidth =
-    headerWidth > 0 ? Math.max(120, Math.min(outerMaxWidth, headerWidth) - 82) : 220;
+    headerWidth > 0
+      ? Math.max(120, Math.min(outerMaxWidth, headerWidth) - (splitMode ? 88 : 82))
+      : 220;
   const desktopTargetWidth = desktopSearchExpanded
     ? scrolled
       ? 320
@@ -199,28 +208,27 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
     : scrolled
       ? 190
       : 220;
-  const desktopAvailable = outerMaxWidth - (showProfileName ? 340 : 260);
+  const desktopAvailable = outerMaxWidth - (showProfileName ? 388 : 308);
   const desktopSearchWidth =
     headerWidth > 0
       ? Math.min(desktopTargetWidth, Math.max(120, desktopAvailable))
       : desktopTargetWidth;
-  const splitExpandedWidth = isMobile
-    ? headerWidth > 0
-      ? Math.min(200, Math.max(96, headerWidth - 250))
-      : 120
-    : headerWidth > 0
-      ? Math.min(260, Math.max(160, headerWidth - 280))
+  const splitExpandedWidth =
+    headerWidth > 0
+      ? Math.min(260, Math.max(160, headerWidth - 332))
       : 240;
   const formWidth = splitMode
     ? splitSearchExpanded
-      ? splitExpandedWidth
+      ? isMobile
+        ? mobileExpandedWidth
+        : splitExpandedWidth
       : 32
     : showCompactTrigger
       ? searchHeight
       : isMobile
         ? mobileExpandedWidth
         : desktopSearchWidth;
-  const formRadius = showCompactTrigger ? (splitMode ? 12 : searchHeight / 2) : 12;
+  const formRadius = 12;
 
   const filteredHistory = useMemo(
     () => filterSearchHistory(searchHistory, typedQuery),
@@ -254,6 +262,16 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
         {after && <span className="font-semibold">{after}</span>}
       </span>
     );
+  };
+
+  const handleBrandClick = () => {
+    setSelectedShowId(null);
+    setSearchQuery("");
+    setTypedQuery("");
+    setActiveHistoryIndex(-1);
+    if (isHome) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
 
   const handleSelectTab = (tab: LibraryTab) => {
@@ -470,9 +488,9 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
             maxWidth: outerMaxWidth,
             paddingTop: splitMode ? 0 : compactHeight ? 4 : 6,
             paddingBottom: splitMode ? 0 : compactHeight ? 4 : 6,
-            paddingLeft: splitMode ? 0 : compactHeight ? 6 : 8,
-            paddingRight: splitMode ? 0 : compactHeight ? 6 : 8,
-            gap: splitMode ? 12 : compactHeight ? 6 : 12,
+            paddingLeft: splitMode ? 0 : compactHeight || isMobile ? 6 : 8,
+            paddingRight: splitMode ? 0 : compactHeight || isMobile ? 6 : 8,
+            gap: splitMode ? 12 : compactHeight || isMobile ? 6 : 12,
           }}
           transition={navMorphTransition}
           className={cn(
@@ -488,108 +506,168 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                 )
           )}
         >
-          <motion.nav
+          <motion.div
             initial={false}
             animate={
               hideNavForMobileSearch
-                ? { opacity: 0, x: -10, scale: 0.95, padding: compactHeight ? 2 : 3 }
-                : { opacity: 1, x: 0, scale: 1, padding: splitMode ? 5 : compactHeight ? 2 : 3 }
+                ? {
+                    opacity: 0,
+                    x: -10,
+                    scale: 0.95,
+                    left: splitMode ? 0 : 6,
+                    paddingLeft: splitMode ? 5 : compactHeight || isMobile ? 2 : 4,
+                    paddingRight: splitMode ? 5 : 0,
+                    paddingTop: splitMode ? 5 : 0,
+                    paddingBottom: splitMode ? 5 : 0,
+                    gap: splitMode ? 9 : isMobile ? 4 : 10,
+                  }
+                : {
+                    opacity: 1,
+                    x: 0,
+                    scale: 1,
+                    left: splitMode ? 0 : 6,
+                    paddingLeft: splitMode ? 5 : compactHeight || isMobile ? 2 : 4,
+                    paddingRight: splitMode ? 5 : 0,
+                    paddingTop: splitMode ? 5 : 0,
+                    paddingBottom: splitMode ? 5 : 0,
+                    gap: splitMode ? 9 : isMobile ? 4 : 10,
+                  }
             }
-            transition={hideNavForMobileSearch ? SEARCH_SPRING : navMorphTransition}
+            transition={isMobile ? SEARCH_SPRING : navMorphTransition}
             aria-hidden={hideNavForMobileSearch ? true : undefined}
             className={cn(
-              "flex items-center gap-0.5 rounded-2xl shrink-0 whitespace-nowrap",
+              "flex items-center rounded-2xl shrink-0 whitespace-nowrap",
               navSurfaceTransition,
               splitMode
                 ? "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]"
-                : "rounded-xl bg-muted/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)]",
-              hideNavForMobileSearch && "pointer-events-none absolute left-2"
+                : "bg-transparent shadow-none",
+              isMobile && "absolute inset-y-0 my-auto h-fit",
+              hideNavForMobileSearch && "pointer-events-none"
             )}
-            aria-label="Primary navigation"
           >
-            {isHome ? (
-              <>
-                <motion.button
-                  type="button"
-                  initial={false}
-                  animate={{
-                    height: compactHeight ? 28 : 30,
-                    paddingLeft: compactHeight ? 10 : 12,
-                    paddingRight: compactHeight ? 10 : 12,
-                  }}
-                  transition={NAV_SPRING}
-                  onClick={() => handleSelectTab("movies")}
-                  className={tabButtonClasses("movies")}
-                  aria-pressed={displayedTab === "movies"}
-                >
-                  {tabInnerHighlight("movies")}
-                  <Film size={compactHeight ? 13 : 14} className="shrink-0" />
-                  <span>Movies</span>
-                </motion.button>
-                <motion.button
-                  type="button"
-                  initial={false}
-                  animate={{
-                    height: compactHeight ? 28 : 30,
-                    paddingLeft: compactHeight ? 10 : 12,
-                    paddingRight: compactHeight ? 10 : 12,
-                  }}
-                  transition={NAV_SPRING}
-                  onClick={() => handleSelectTab("tv")}
-                  className={tabButtonClasses("tv")}
-                  aria-pressed={displayedTab === "tv"}
-                >
-                  {tabInnerHighlight("tv")}
-                  <Tv size={compactHeight ? 13 : 14} className="shrink-0" />
-                  <span>Shows</span>
-                </motion.button>
-              </>
-            ) : (
-              <>
-                <motion.div
-                  initial={false}
-                  animate={{ height: compactHeight ? 28 : 30 }}
-                  transition={NAV_SPRING}
-                  className="flex"
-                >
-                  <Link
-                    href="/?tab=movies"
+            <Link
+              href="/"
+              onClick={handleBrandClick}
+              aria-label="24fps home"
+              tabIndex={hideNavForMobileSearch ? -1 : 0}
+              className={cn(
+                "inline-flex shrink-0 items-center justify-center rounded-lg opacity-90 transition-[opacity,background-color] hover:bg-background/40 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                compactHeight ? "h-7 px-1.5" : "h-[30px] px-1 sm:px-2"
+              )}
+            >
+              <Image
+                src={appIcon}
+                alt="24fps"
+                width={945}
+                height={834}
+                priority
+                draggable={false}
+                className={cn(
+                  "w-auto shrink-0 select-none transition-[height] duration-200",
+                  compactHeight ? "h-[18px]" : "h-[19px] sm:h-[22px]"
+                )}
+              />
+            </Link>
+
+            <motion.nav
+              initial={false}
+              animate={{
+                padding: splitMode ? 0 : compactHeight || isMobile ? 2 : 3,
+              }}
+              transition={navMorphTransition}
+              className={cn(
+                "flex items-center gap-0.5 shrink-0 whitespace-nowrap",
+                navSurfaceTransition,
+                splitMode
+                  ? "bg-transparent shadow-none"
+                  : "rounded-xl bg-muted/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)]"
+              )}
+              aria-label="Primary navigation"
+            >
+              {isHome ? (
+                <>
+                  <motion.button
+                    type="button"
+                    initial={false}
+                    animate={{
+                      height: compactHeight ? 28 : 30,
+                      paddingLeft: compactHeight || isMobile ? 10 : 12,
+                      paddingRight: compactHeight || isMobile ? 10 : 12,
+                    }}
+                    transition={NAV_SPRING}
                     onClick={() => handleSelectTab("movies")}
-                    className={cn(tabButtonClasses("movies"), "h-full", compactHeight ? "px-2.5" : "px-3")}
+                    className={tabButtonClasses("movies")}
+                    aria-pressed={displayedTab === "movies"}
                   >
+                    {tabInnerHighlight("movies")}
                     <Film size={compactHeight ? 13 : 14} className="shrink-0" />
                     <span>Movies</span>
-                  </Link>
-                </motion.div>
-                <motion.div
-                  initial={false}
-                  animate={{ height: compactHeight ? 28 : 30 }}
-                  transition={NAV_SPRING}
-                  className="flex"
-                >
-                  <Link
-                    href="/?tab=tv"
+                  </motion.button>
+                  <motion.button
+                    type="button"
+                    initial={false}
+                    animate={{
+                      height: compactHeight ? 28 : 30,
+                      paddingLeft: compactHeight || isMobile ? 10 : 12,
+                      paddingRight: compactHeight || isMobile ? 10 : 12,
+                    }}
+                    transition={NAV_SPRING}
                     onClick={() => handleSelectTab("tv")}
-                    className={cn(tabButtonClasses("tv"), "h-full", compactHeight ? "px-2.5" : "px-3")}
+                    className={tabButtonClasses("tv")}
+                    aria-pressed={displayedTab === "tv"}
                   >
+                    {tabInnerHighlight("tv")}
                     <Tv size={compactHeight ? 13 : 14} className="shrink-0" />
                     <span>Shows</span>
-                  </Link>
-                </motion.div>
-              </>
-            )}
-          </motion.nav>
+                  </motion.button>
+                </>
+              ) : (
+                <>
+                  <motion.div
+                    initial={false}
+                    animate={{ height: compactHeight ? 28 : 30 }}
+                    transition={NAV_SPRING}
+                    className="flex"
+                  >
+                    <Link
+                      href="/?tab=movies"
+                      onClick={() => handleSelectTab("movies")}
+                      className={cn(tabButtonClasses("movies"), "h-full", compactHeight || isMobile ? "px-2.5" : "px-3")}
+                    >
+                      <Film size={compactHeight ? 13 : 14} className="shrink-0" />
+                      <span>Movies</span>
+                    </Link>
+                  </motion.div>
+                  <motion.div
+                    initial={false}
+                    animate={{ height: compactHeight ? 28 : 30 }}
+                    transition={NAV_SPRING}
+                    className="flex"
+                  >
+                    <Link
+                      href="/?tab=tv"
+                      onClick={() => handleSelectTab("tv")}
+                      className={cn(tabButtonClasses("tv"), "h-full", compactHeight || isMobile ? "px-2.5" : "px-3")}
+                    >
+                      <Tv size={compactHeight ? 13 : 14} className="shrink-0" />
+                      <span>Shows</span>
+                    </Link>
+                  </motion.div>
+                </>
+              )}
+            </motion.nav>
+          </motion.div>
 
           <motion.div
             initial={false}
             animate={{
               padding: splitMode ? 4 : 0,
-              gap: splitMode ? 6 : 8,
+              gap: splitMode || isMobile ? 6 : 8,
             }}
             transition={navMorphTransition}
             className={cn(
               "flex items-center justify-end shrink-0 rounded-2xl",
-              hideNavForMobileSearch && "flex-1",
+              isMobile && "ml-auto",
               navSurfaceTransition,
               splitMode
                 ? "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]"
@@ -611,15 +689,13 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                 }}
                 transition={SEARCH_SPRING}
                 className={cn(
-                  "relative flex items-center min-w-0 shrink-0 overflow-hidden transition-colors",
-                  splitMode
-                    ? splitSearchExpanded
+                  "relative flex items-center min-w-0 shrink-0 overflow-hidden transition-[background-color,border-color,box-shadow] duration-200",
+                  showCompactTrigger
+                    ? "border border-transparent bg-transparent hover:bg-background/50"
+                    : splitMode
                       ? "border border-transparent bg-muted/70 shadow-[inset_0_1px_2px_rgba(0,0,0,0.12)] focus-within:ring-1 focus-within:ring-ring/70"
-                      : "border border-transparent bg-transparent hover:bg-background/50"
-                    : showCompactTrigger
-                      ? "border border-border/50 bg-muted/60 hover:bg-muted/80"
                       : "border border-transparent bg-muted/80 shadow-[inset_0_1px_2px_rgba(0,0,0,0.1)] focus-within:ring-1 focus-within:ring-ring/70",
-                  !mounted && !hasQuery && "max-sm:w-9! max-sm:rounded-full!"
+                  !mounted && !hasQuery && "max-sm:w-9! max-sm:rounded-xl!"
                 )}
                 role="search"
               >
@@ -654,7 +730,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                 <motion.div
                   initial={false}
                   animate={{ opacity: showCompactTrigger ? 0 : 1 }}
-                  transition={{ duration: 0.16, ease: "easeOut" }}
+                  transition={{ duration: showCompactTrigger ? 0.09 : 0.16, ease: "easeOut" }}
                   className={cn(
                     "h-full w-full min-w-0",
                     !mounted && !hasQuery && "max-sm:opacity-0"
@@ -698,12 +774,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                     type="button"
                     onClick={handleOpenSearch}
                     aria-label="Open search"
-                    className={cn(
-                      "absolute inset-0 z-20 cursor-pointer focus:outline-none",
-                      splitMode
-                        ? "rounded-xl focus-visible:ring-2 focus-visible:ring-ring"
-                        : "focus-visible:ring-0"
-                    )}
+                    className="absolute inset-0 z-20 cursor-pointer rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   />
                 )}
 
@@ -714,13 +785,13 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                       type="button"
                       initial={{ opacity: 0, scale: 0.7 }}
                       animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.7 }}
-                      transition={{ duration: 0.15, ease: "easeOut" }}
+                      exit={{ opacity: 0, scale: 0.6, transition: { duration: 0.06, ease: "easeOut" } }}
+                      transition={{ duration: 0.14, ease: "easeOut" }}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={handleClearOrCloseSearch}
                       aria-label={hasQuery ? "Clear search" : "Close search"}
                       className={cn(
-                        "absolute top-1/2 -translate-y-1/2 z-20 text-muted-foreground hover:text-foreground cursor-pointer",
+                        "absolute top-1/2 -translate-y-1/2 z-30 text-muted-foreground hover:text-foreground cursor-pointer",
                         splitMode ? "right-2" : "right-2.5"
                       )}
                     >
