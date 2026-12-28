@@ -3,6 +3,7 @@ import { z } from "zod";
 import { requireActiveUser } from "@/lib/api-auth";
 import { getAccessibleFileForUser } from "@/lib/db";
 import { mintCdnLink } from "@/lib/cdn-link";
+import { extractClientIp } from "@/lib/client-ip";
 import { deriveDaemonKeyFingerprint, formatDaemonKey } from "@/lib/crypto";
 import { CdnQueueBusyError, getQueueDepth, type QueueProgressEvent } from "@/lib/cdn-queue";
 import { createRouteLogger, elapsedMs } from "@/lib/logger";
@@ -13,17 +14,6 @@ export const dynamic = "force-dynamic";
 const cdnLinkSchema = z.object({
   file_id: z.number().int().positive(),
 });
-
-function extractClientIp(request: Request): string | undefined {
-  const xff = request.headers.get("x-forwarded-for");
-  const candidate = xff?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim();
-  if (!candidate) return undefined;
-  // Ignore loopback / local development addresses so TorBox routes by server region cleanly
-  if (candidate === "127.0.0.1" || candidate === "::1" || candidate.startsWith("::ffff:127.")) {
-    return undefined;
-  }
-  return candidate;
-}
 
 function mapTorBoxError(e: unknown): { message: string; status: number } {
   if (e instanceof CdnQueueBusyError) {

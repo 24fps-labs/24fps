@@ -7,6 +7,7 @@ import {
 } from "@/lib/db";
 import { requireDaemonOrActiveUser } from "@/lib/api-auth";
 import { mintCdnLink } from "@/lib/cdn-link";
+import { extractClientIp } from "@/lib/client-ip";
 import { CdnQueueBusyError } from "@/lib/cdn-queue";
 import { createRouteLogger, elapsedMs } from "@/lib/logger";
 
@@ -66,6 +67,7 @@ export async function POST(request: Request) {
         torboxAccountId: next.torbox_account_id,
         torboxTorrentId: next.torbox_torrent_id,
         torboxFileId: next.torbox_file_id,
+        userIp: extractClientIp(request),
         signal: request.signal,
       });
     } catch (e) {
