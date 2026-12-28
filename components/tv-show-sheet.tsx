@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, ChevronDown, HardDrive, Layers, Tv, X } from "lucide-react";
 import { AnimatePresence, MotionConfig } from "motion/react";
@@ -34,7 +34,7 @@ import {
   moveFocusSpatially,
   type ArrowDirection,
 } from "@/lib/spatial-nav";
-import { cn, safeParseJson } from "@/lib/utils";
+import { cn, safeParseJson, tmdbBackdropSrcSet, tmdbPosterSrcSet, tmdbSizedUrl } from "@/lib/utils";
 import type {
   TvEpisodeGroup,
   TvSeasonGroup,
@@ -76,6 +76,75 @@ function pickInitialEpisode(season: TvSeasonGroup | undefined): TvEpisodeGroup |
     season.episodes[0]
   );
 }
+
+interface EpisodeCardProps {
+  ep: TvEpisodeGroup;
+  epKey: string;
+  isSelected: boolean;
+  onSelect: (epKey: string) => void;
+}
+
+const EpisodeCard = memo(function EpisodeCard({
+  ep,
+  epKey,
+  isSelected,
+  onSelect,
+}: EpisodeCardProps) {
+  const shortCode = formatEpShortCode(ep);
+
+  return (
+    <button
+      data-ep-key={epKey}
+      type="button"
+      onClick={() => onSelect(epKey)}
+      className="contain-card group w-44 sm:w-52 shrink-0 snap-start flex flex-col gap-1.5 text-left cursor-pointer focus:outline-none"
+    >
+      <div
+        className={cn(
+          "relative aspect-video w-full overflow-hidden rounded-xl bg-black/50 transition-shadow",
+          isSelected
+            ? "ring-2 ring-ring shadow-[0_8px_20px_-6px_rgba(0,0,0,0.75)] group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
+            : "ring-1 ring-white/10 opacity-80 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:ring-white/25 group-focus-visible:opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-white/90 group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
+        )}
+      >
+        {ep.still_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={ep.still_url}
+            alt={ep.episode_title}
+            className="h-full w-full object-cover transition-transform duration-300 [@media(hover:hover)]:group-hover:scale-105"
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center text-white/30">
+            <Tv size={24} />
+          </div>
+        )}
+
+        <span className="absolute top-1.5 left-1.5 rounded-md bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white border border-white/10">
+          {shortCode}
+        </span>
+
+        <WatchedProgressBar
+          percent={ep.percent ?? null}
+          completed={ep.completed}
+        />
+      </div>
+
+      <span
+        className={cn(
+          "line-clamp-1 text-xs font-semibold transition-colors",
+          isSelected
+            ? "text-white"
+            : "text-white/85 [@media(hover:hover)]:group-hover:text-white"
+        )}
+      >
+        {ep.episode_title}
+      </span>
+    </button>
+  );
+});
 
 export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps) {
   const isClient = useIsClient();
@@ -252,6 +321,19 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
       });
     },
     [showId, seasons]
+  );
+
+  const handleSelectEpisode = useCallback(
+    (epKey: string) => {
+      if (!showId || !activeSeason) return;
+      setShadeState(null);
+      setSelectionState({
+        showId,
+        seasonNumber: activeSeason.seasonNumber,
+        epKey,
+      });
+    },
+    [showId, activeSeason]
   );
 
   useEffect(() => {
@@ -440,41 +522,48 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                     {effectiveBackdrop ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={effectiveBackdrop}
+                        src={tmdbSizedUrl(effectiveBackdrop, "w1280")}
+                        srcSet={tmdbBackdropSrcSet(effectiveBackdrop)}
+                        sizes="100vw"
                         alt=""
+                        decoding="async"
                         className="h-full w-full object-cover object-center"
                       />
                     ) : posterUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={posterUrl}
+                        src={tmdbSizedUrl(posterUrl, "w500")}
                         alt=""
-                        className="h-full w-full object-cover scale-125 blur-2xl"
+                        decoding="async"
+                        className="h-full w-full object-cover scale-125 blur-xl sm:blur-2xl"
                       />
                     ) : null}
 
-                    <div className="absolute inset-0 bg-black/70" />
+                    <div className="absolute inset-0 bg-black/72" />
                   </div>
 
-                  <div aria-hidden="true" className="h-3.5 shrink-0" />
+                  <div aria-hidden="true" className="hidden sm:block h-3.5 shrink-0" />
 
                   <button
                     type="button"
                     onClick={onClose}
                     aria-label="Close details"
-                    className="absolute top-4 right-4 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white/90 backdrop-blur-md border border-white/10 transition-colors hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/85 cursor-pointer"
+                    className="absolute top-3.5 right-3.5 min-[420px]:top-4 min-[420px]:right-4 z-20 inline-flex h-8 w-8 min-[420px]:h-9 min-[420px]:w-9 items-center justify-center rounded-full bg-black/65 sm:bg-black/50 text-white/90 sm:backdrop-blur-md border border-white/10 transition-colors hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/85 cursor-pointer"
                   >
-                    <X size={18} />
+                    <X size={17} />
                   </button>
 
-                  <div className="relative z-10 flex flex-1 flex-col overflow-y-auto px-5 sm:px-8 pt-6 sm:pt-7 pb-7 gap-5">
-                    <div className="flex flex-col min-[420px]:flex-row gap-4 sm:gap-6 items-start min-[420px]:items-end">
-                      <div className="w-28 sm:w-36 aspect-2/3 shrink-0 overflow-hidden rounded-xl bg-card/80 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.85)] ring-1 ring-white/15">
+                  <div className="relative z-10 flex flex-1 flex-col overflow-y-auto px-4 min-[420px]:px-5 sm:px-8 pt-5 min-[420px]:pt-6 sm:pt-7 pb-6 min-[420px]:pb-7 gap-4 min-[420px]:gap-5">
+                    <div className="grid grid-cols-[auto_minmax(0,1fr)] min-[360px]:grid-rows-[1fr_auto] gap-x-3 min-[360px]:gap-x-3.5 min-[420px]:gap-x-4 sm:gap-x-6 gap-y-3 min-[360px]:gap-y-2 min-[420px]:gap-y-2.5 items-end">
+                      <div className="col-start-1 row-start-1 min-[360px]:row-span-2 w-20 min-[360px]:w-[88px] min-[420px]:w-28 sm:w-36 aspect-2/3 shrink-0 overflow-hidden rounded-xl bg-card/80 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.85)] ring-1 ring-white/15">
                         {posterUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img
-                            src={posterUrl}
+                            src={tmdbSizedUrl(posterUrl, "w500")}
+                            srcSet={tmdbPosterSrcSet(posterUrl)}
+                            sizes="(max-width: 419px) 88px, 144px"
                             alt={show.show_title}
+                            decoding="async"
                             className="h-full w-full object-cover"
                           />
                         ) : (
@@ -484,15 +573,15 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                         )}
                       </div>
 
-                      <div className="flex flex-1 min-w-0 flex-col gap-2.5 pb-0.5">
-                        <h2 className="text-2xl sm:text-3xl font-display font-bold tracking-tight text-white leading-tight drop-shadow-md break-words pr-8">
+                      <div className="col-start-2 row-start-1 flex min-w-0 flex-col gap-1.5 min-[420px]:gap-2.5 self-end pb-0.5">
+                        <h2 className="text-lg min-[360px]:text-xl min-[420px]:text-2xl sm:text-3xl font-display font-bold tracking-tight text-white leading-tight drop-shadow-md break-words pr-7 min-[420px]:pr-8">
                           {show.show_title}
                         </h2>
 
-                        <div className="flex h-6 flex-nowrap items-center gap-1.5 text-xs font-medium text-white/85 min-w-0">
+                        <div className="flex h-5 min-[420px]:h-6 flex-nowrap items-center gap-1.5 text-[11px] min-[420px]:text-xs font-medium text-white/85 min-w-0">
                           {selectedEpisode && epCode ? (
                             <>
-                              <span className="rounded-md bg-primary/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-white border border-primary/25 shrink-0">
+                              <span className="rounded-md bg-primary/20 px-1.5 min-[420px]:px-2 py-0.5 font-mono text-[10px] min-[420px]:text-[11px] font-semibold text-white border border-primary/25 shrink-0">
                                 {epCode}
                               </span>
                               <span className="truncate drop-shadow-sm">
@@ -504,7 +593,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                           ) : null}
                         </div>
 
-                        <div className="flex min-h-5 flex-wrap items-center gap-2 text-xs text-white/75">
+                        <div className="flex min-h-5 flex-wrap items-center gap-1.5 min-[420px]:gap-2 text-[11px] min-[420px]:text-xs text-white/75">
                           {show.start_year && (
                             <span className="tabular-nums">{show.start_year}</span>
                           )}
@@ -522,7 +611,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                                         className="h-3 w-px bg-white/25 shrink-0"
                                       />
                                     )}
-                                    <span className="rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white/95 border border-white/15 backdrop-blur-sm">
+                                    <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white/95 border border-white/15">
                                       {singleResolution}
                                     </span>
                                   </>
@@ -554,25 +643,26 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                             )
                           )}
                         </div>
-
-                        <ActionIconRow
-                          playerProtocol={playerProtocol}
-                          disabled={!selectedEpisode || selectedEpisode.versions.length === 0}
-                          busyAction={
-                            showId &&
-                            selectedEpKey &&
-                            busyState?.showId === showId &&
-                            busyState.epKey === selectedEpKey
-                              ? busyState.action
-                              : null
-                          }
-                          onAction={handleAction}
-                          className="pt-1"
-                        />
                       </div>
+
+                      <ActionIconRow
+                        compactDock
+                        playerProtocol={playerProtocol}
+                        disabled={!selectedEpisode || selectedEpisode.versions.length === 0}
+                        busyAction={
+                          showId &&
+                          selectedEpKey &&
+                          busyState?.showId === showId &&
+                          busyState.epKey === selectedEpKey
+                            ? busyState.action
+                            : null
+                        }
+                        onAction={handleAction}
+                        className="col-span-2 row-start-2 min-[360px]:col-span-1 min-[360px]:col-start-2 min-[360px]:row-start-2 self-end min-[420px]:pt-0.5"
+                      />
                     </div>
 
-                    <div className="h-[4.5rem] shrink-0 overflow-y-auto">
+                    <div className="h-[3.75rem] min-[420px]:h-[4.5rem] shrink-0 overflow-y-auto">
                       {isLoading && !show?.overview?.trim() ? (
                         <div className="space-y-2 pt-0.5" aria-hidden="true">
                           <Skeleton className="h-3.5 w-full rounded-md bg-white/15" />
@@ -580,7 +670,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                           <Skeleton className="h-3.5 w-3/5 rounded-md bg-white/10" />
                         </div>
                       ) : (
-                        <p className="text-sm leading-relaxed text-white/88 drop-shadow-sm">
+                        <p className="text-xs min-[420px]:text-sm leading-relaxed text-white/88 drop-shadow-sm">
                           {overview}
                         </p>
                       )}
@@ -600,7 +690,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                               <button
                                 type="button"
                                 data-season-trigger="true"
-                                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/45 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md transition-colors hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-black/60 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-black/75 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
                               >
                                 Season {activeSeason.seasonNumber}
                                 <ChevronDown size={14} className="text-white/75" />
@@ -609,7 +699,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                             <DropdownMenuContent
                               align="end"
                               sideOffset={6}
-                              className="z-[70] min-w-36 rounded-xl border-0 bg-[var(--menu-surface)] p-1 backdrop-blur-2xl [box-shadow:var(--menu-shadow)]"
+                              className="z-[70] min-w-36 rounded-xl border-0 bg-[var(--menu-surface)] p-1 backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--menu-shadow)]"
                             >
                               {seasons.map((s) => {
                                 const isActive =
@@ -656,68 +746,14 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                         >
                           {activeSeason.episodes.map((ep) => {
                             const key = episodeKey(ep);
-                            const isSelected = key === selectedEpKey;
-                            const shortCode = formatEpShortCode(ep);
-
                             return (
-                              <button
+                              <EpisodeCard
                                 key={key}
-                                data-ep-key={key}
-                                type="button"
-                                onClick={() => {
-                                  if (!showId) return;
-                                  setShadeState(null);
-                                  setSelectionState({
-                                    showId,
-                                    seasonNumber: activeSeason.seasonNumber,
-                                    epKey: key,
-                                  });
-                                }}
-                                className="group w-44 sm:w-52 shrink-0 snap-start flex flex-col gap-1.5 text-left cursor-pointer focus:outline-none"
-                              >
-                                <div
-                                  className={cn(
-                                    "relative aspect-video w-full overflow-hidden rounded-xl bg-black/50 transition-all",
-                                    isSelected
-                                      ? "ring-2 ring-ring shadow-[0_8px_20px_-6px_rgba(0,0,0,0.75)] group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
-                                      : "ring-1 ring-white/10 opacity-80 group-hover:opacity-100 group-hover:ring-white/25 group-focus-visible:opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-white/90 group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
-                                  )}
-                                >
-                                  {ep.still_url ? (
-                                    // eslint-disable-next-line @next/next/no-img-element
-                                    <img
-                                      src={ep.still_url}
-                                      alt={ep.episode_title}
-                                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                                      loading="lazy"
-                                    />
-                                  ) : (
-                                    <div className="flex h-full w-full items-center justify-center text-white/30">
-                                      <Tv size={24} />
-                                    </div>
-                                  )}
-
-                                  <span className="absolute top-1.5 left-1.5 rounded-md bg-black/75 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white backdrop-blur-sm border border-white/10">
-                                    {shortCode}
-                                  </span>
-
-                                  <WatchedProgressBar
-                                    percent={ep.percent ?? null}
-                                    completed={ep.completed}
-                                  />
-                                </div>
-
-                                <span
-                                  className={cn(
-                                    "line-clamp-1 text-xs font-semibold transition-colors",
-                                    isSelected
-                                      ? "text-white"
-                                      : "text-white/85 group-hover:text-white"
-                                  )}
-                                >
-                                  {ep.episode_title}
-                                </span>
-                              </button>
+                                ep={ep}
+                                epKey={key}
+                                isSelected={key === selectedEpKey}
+                                onSelect={handleSelectEpisode}
+                              />
                             );
                           })}
                         </div>
@@ -741,15 +777,17 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
         document.body
       )}
 
-      <ReportIssueDialog
-        open={!!reportTarget}
-        onOpenChange={(open) => {
-          if (!open) setReportTarget(null);
-        }}
-        mediaId={reportTarget?.mediaId}
-        fileId={reportTarget?.fileId}
-        mediaLabel={reportTarget?.label}
-      />
+      {reportTarget && (
+        <ReportIssueDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setReportTarget(null);
+          }}
+          mediaId={reportTarget.mediaId}
+          fileId={reportTarget.fileId}
+          mediaLabel={reportTarget.label}
+        />
+      )}
     </>
   );
 }

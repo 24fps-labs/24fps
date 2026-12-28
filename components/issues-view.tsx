@@ -252,7 +252,7 @@ export function IssuesView() {
             return (
               <Card
                 key={report.id}
-                className="border-border/50 bg-card/60 backdrop-blur-sm transition-colors hover:border-border"
+                className="border-border/50 bg-card/85 transition-colors hover:border-border"
               >
                 <CardContent className="p-4 sm:p-5 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-2">

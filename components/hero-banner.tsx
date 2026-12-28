@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  memo,
   useCallback,
   useEffect,
   useRef,
@@ -13,7 +14,7 @@ import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useResolvedBackdrop } from "@/components/media-detail-drawer";
 import { HeroBannerSkeleton } from "@/components/skeletons";
 import { extractBannerThemeColors } from "@/lib/banner-color";
-import { cn } from "@/lib/utils";
+import { cn, tmdbBackdropSrcSet, tmdbPosterSrcSet, tmdbSizedUrl } from "@/lib/utils";
 import type { MovieGroup, TvShowItem } from "@/lib/types";
 
 export interface BannerItem {
@@ -114,13 +115,16 @@ export function tvShowsToBannerItems(shows: TvShowItem[]): BannerItem[] {
 }
 
 function toBannerBackdropUrl(raw: string): string {
-  if (raw.includes("image.tmdb.org/t/p/")) {
-    return raw.replace(/\/t\/p\/[^/]+\//, "/t/p/w1280/");
-  }
-  return raw;
+  return tmdbSizedUrl(raw, "w1280");
 }
 
-function BannerSlideBackdrop({ item }: { item: BannerItem }) {
+function BannerSlideBackdrop({
+  item,
+  priority = false,
+}: {
+  item: BannerItem;
+  priority?: boolean;
+}) {
   const backdropUrl = useResolvedBackdrop(item.tmdbId, item.kind, item.backdropUrl);
 
   if (backdropUrl) {
@@ -128,7 +132,11 @@ function BannerSlideBackdrop({ item }: { item: BannerItem }) {
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={toBannerBackdropUrl(backdropUrl)}
+        srcSet={tmdbBackdropSrcSet(backdropUrl)}
+        sizes="100vw"
         alt=""
+        decoding="async"
+        fetchPriority={priority ? "high" : "auto"}
         draggable={false}
         className="h-full w-full object-cover object-[center_22%] select-none"
       />
@@ -139,10 +147,14 @@ function BannerSlideBackdrop({ item }: { item: BannerItem }) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
-        src={item.posterUrl}
+        src={tmdbSizedUrl(item.posterUrl, "w500")}
+        srcSet={tmdbPosterSrcSet(item.posterUrl)}
+        sizes="100vw"
         alt=""
+        decoding="async"
+        fetchPriority={priority ? "high" : "auto"}
         draggable={false}
-        className="h-full w-full object-cover object-center scale-110 blur-2xl opacity-75 select-none"
+        className="h-full w-full object-cover object-center scale-110 blur-xl sm:blur-2xl opacity-75 select-none"
       />
     );
   }
@@ -163,7 +175,7 @@ interface HeroBannerProps {
   onSelect: (item: BannerItem) => void;
 }
 
-export function HeroBanner({
+export const HeroBanner = memo(function HeroBanner({
   items,
   isLoading,
   paused = false,
@@ -181,6 +193,7 @@ export function HeroBanner({
   });
   const [hoveredEdge, setHoveredEdge] = useState<"left" | "right" | null>(null);
   const [isTabHidden, setIsTabHidden] = useState(false);
+  const [isInView, setIsInView] = useState(true);
 
   const count = items.length;
   const safeIndex = count > 0 ? slideState.index % count : 0;
@@ -197,25 +210,53 @@ export function HeroBanner({
   }, []);
 
   useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setIsInView(entry.isIntersecting);
+      },
+      { threshold: 0.05 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [isLoading, count]);
+
+  useEffect(() => {
     onActiveItemChange?.(current);
   }, [current, onActiveItemChange]);
 
   useEffect(() => {
-    if (count <= 1) return;
+    if (count <= 1 || !isInView) return;
     const nextItem = items[(safeIndex + 1) % count];
     if (!nextItem) return;
     if (nextItem.backdropUrl) {
+      const targetSize =
+        typeof window !== "undefined" && window.innerWidth < 768 ? "w780" : "w1280";
       const img = new window.Image();
-      img.src = toBannerBackdropUrl(nextItem.backdropUrl);
+      img.decoding = "async";
+      img.src = tmdbSizedUrl(nextItem.backdropUrl, targetSize);
     }
     if (preloadColors) {
       const sampleSource = nextItem.backdropUrl || nextItem.posterUrl;
-      if (sampleSource) void extractBannerThemeColors(sampleSource);
+      if (sampleSource) {
+        const run = () => {
+          void extractBannerThemeColors(sampleSource);
+        };
+        if (typeof window.requestIdleCallback === "function") {
+          const idleId = window.requestIdleCallback(run, { timeout: 1200 });
+          return () => window.cancelIdleCallback(idleId);
+        }
+        const timerId = window.setTimeout(run, 250);
+        return () => window.clearTimeout(timerId);
+      }
     }
-  }, [count, items, safeIndex, preloadColors]);
+  }, [count, items, safeIndex, preloadColors, isInView]);
 
   useEffect(() => {
-    if (count <= 1 || paused || isTabHidden) return;
+    if (count <= 1 || paused || isTabHidden || !isInView) return;
     const timer = window.setTimeout(() => {
       setSlideState((prev) => ({
         index: (prev.index + 1) % count,
@@ -223,7 +264,7 @@ export function HeroBanner({
       }));
     }, AUTO_ADVANCE_MS);
     return () => window.clearTimeout(timer);
-  }, [count, paused, isTabHidden, safeIndex, slideKey]);
+  }, [count, paused, isTabHidden, isInView, safeIndex, slideKey]);
 
   const goPrev = useCallback(() => {
     if (count <= 1) return;
@@ -331,7 +372,7 @@ export function HeroBanner({
             }}
             className="absolute inset-0 will-change-transform"
           >
-            <BannerSlideBackdrop item={current} />
+            <BannerSlideBackdrop item={current} priority={safeIndex === 0} />
           </motion.div>
         </AnimatePresence>
 
@@ -478,4 +519,4 @@ export function HeroBanner({
       </section>
     </MotionConfig>
   );
-}
+});

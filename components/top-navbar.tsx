@@ -499,7 +499,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
             splitMode
               ? "pointer-events-none bg-transparent shadow-none"
               : cn(
-                  "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-2xl",
+                  "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-md sm:backdrop-blur-2xl",
                   compactHeight
                     ? "[box-shadow:var(--nav-shadow-scrolled)]"
                     : "[box-shadow:var(--nav-shadow-idle)]"
@@ -539,7 +539,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
               "flex items-center rounded-2xl shrink-0 whitespace-nowrap",
               navSurfaceTransition,
               splitMode
-                ? "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]"
+                ? "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]"
                 : "bg-transparent shadow-none",
               isMobile && "absolute inset-y-0 my-auto h-fit",
               hideNavForMobileSearch && "pointer-events-none"
@@ -670,7 +670,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
               isMobile && "ml-auto",
               navSurfaceTransition,
               splitMode
-                ? "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]"
+                ? "pointer-events-auto bg-[var(--menu-surface)] backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]"
                 : "bg-transparent shadow-none"
             )}
           >
@@ -809,7 +809,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                     exit={{ opacity: 0, y: -4, scale: 0.98 }}
                     transition={{ duration: 0.14, ease: "easeOut" }}
                     onMouseDown={(e) => e.preventDefault()}
-                    className="pointer-events-auto absolute right-0 top-full z-50 mt-2 w-[min(calc(100vw-2rem),320px)] sm:w-full sm:min-w-[260px] rounded-xl border-0 bg-[var(--menu-surface)] p-1.5 backdrop-blur-2xl [box-shadow:var(--menu-shadow)]"
+                    className="pointer-events-auto absolute right-0 top-full z-50 mt-2 w-[min(calc(100vw-2rem),320px)] sm:w-full sm:min-w-[260px] rounded-xl border-0 bg-[var(--menu-surface)] p-1.5 backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--menu-shadow)]"
                   >
                     <div className="flex items-center justify-between px-2.5 py-1">
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -939,7 +939,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
               align="end"
               sideOffset={8}
               collisionPadding={12}
-              className="w-56 max-w-[calc(100vw-24px)] rounded-xl border-0 bg-[var(--menu-surface)] p-1.5 backdrop-blur-2xl [box-shadow:var(--menu-shadow)]"
+              className="w-56 max-w-[calc(100vw-24px)] rounded-xl border-0 bg-[var(--menu-surface)] p-1.5 backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--menu-shadow)]"
             >
               <DropdownMenuLabel className="px-2.5 py-2 font-normal">
                 <div className="flex flex-col space-y-0.5">

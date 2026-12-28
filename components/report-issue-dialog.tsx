@@ -89,7 +89,7 @@ export function ReportIssueDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto sm:max-w-md rounded-2xl border-0 bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--menu-shadow)]">
+      <DialogContent className="w-[calc(100%-2rem)] max-h-[90vh] overflow-y-auto sm:max-w-md rounded-2xl border-0 bg-[var(--menu-surface)] backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--menu-shadow)]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Flag size={16} className="shrink-0 text-foreground" />

@@ -154,7 +154,7 @@ export function LoginForm({ onSuccess }: LoginFormProps = {}) {
           />
         </div>
 
-        <div className="relative w-full overflow-hidden rounded-2xl border-0 bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--menu-shadow)]">
+        <div className="relative w-full overflow-hidden rounded-2xl border-0 bg-[var(--menu-surface)] backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--menu-shadow)]">
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-x-0 top-0 h-px bg-linear-to-r from-transparent via-primary/40 to-transparent"

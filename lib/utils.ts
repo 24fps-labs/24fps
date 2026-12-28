@@ -117,3 +117,20 @@ export async function safeParseJson<T = Record<string, any>>(
   return { ok: true, status, data: null, error: null };
 }
 
+const TMDB_SIZE_SEGMENT_RE = /\/t\/p\/[^/]+\//;
+
+export function tmdbSizedUrl(raw: string, size: string): string {
+  if (!raw.includes("image.tmdb.org/t/p/")) return raw;
+  return raw.replace(TMDB_SIZE_SEGMENT_RE, `/t/p/${size}/`);
+}
+
+export function tmdbPosterSrcSet(raw: string): string | undefined {
+  if (!raw.includes("image.tmdb.org/t/p/")) return undefined;
+  return `${tmdbSizedUrl(raw, "w342")} 342w, ${tmdbSizedUrl(raw, "w500")} 500w`;
+}
+
+export function tmdbBackdropSrcSet(raw: string): string | undefined {
+  if (!raw.includes("image.tmdb.org/t/p/")) return undefined;
+  return `${tmdbSizedUrl(raw, "w780")} 780w, ${tmdbSizedUrl(raw, "w1280")} 1280w`;
+}
+

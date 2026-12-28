@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Play, Check, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { launchPlayback } from "@/lib/client-play";
@@ -13,7 +13,9 @@ interface ContinueWatchingRowProps {
 
 const FOCUS_RELOAD_MIN_INTERVAL_MS = 10_000;
 
-export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps) {
+export const ContinueWatchingRow = memo(function ContinueWatchingRow({
+  playerProtocol,
+}: ContinueWatchingRowProps) {
   const [items, setItems] = useState<ContinueWatchingItem[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [busyActions, setBusyActions] = useState<
@@ -179,15 +181,16 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
                           void handlePlay(item);
                         }
                       }}
-                      className="shrink-0 snap-start w-52 sm:w-64 aspect-video rounded-xl border-0 bg-card overflow-hidden group relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="contain-card shrink-0 snap-start w-52 sm:w-64 aspect-video rounded-xl border-0 bg-card overflow-hidden group relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {item.backdrop_url ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={item.backdrop_url}
                           alt={item.title}
-                          className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          className="h-full w-full object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-105"
                           loading="lazy"
+                          decoding="async"
                         />
                       ) : (
                         <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted/50 to-muted/20 text-muted-foreground">
@@ -266,14 +269,14 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
                       </div>
 
                       {busyAction === "play" ? (
-                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/50 backdrop-blur-[1px]">
-                          <div className="h-12 w-12 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center">
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/60">
+                          <div className="h-12 w-12 rounded-full bg-white/20 flex items-center justify-center">
                             <Loader2 size={20} className="animate-spin text-white" />
                           </div>
                         </div>
                       ) : (
-                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                          <div className="h-12 w-12 rounded-full bg-white/20 backdrop-blur-md flex items-center justify-center">
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-0 [@media(hover:hover)]:group-hover:opacity-100 transition-opacity">
+                          <div className="h-12 w-12 rounded-full bg-black/50 [@media(hover:hover)]:bg-white/20 [@media(hover:hover)]:backdrop-blur-md flex items-center justify-center">
                             <Play size={20} className="fill-current text-white" />
                           </div>
                         </div>
@@ -294,4 +297,4 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
       </div>
     </section>
   );
-}
+});

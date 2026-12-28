@@ -83,6 +83,7 @@ export function PluckableBottomSheet({
     vx: number;
     vy: number;
     detached: boolean;
+    isTouch: boolean;
   } | null>(null);
   const animControlsRef = useRef<Array<{ stop: () => void }>>([]);
 
@@ -154,7 +155,7 @@ export function PluckableBottomSheet({
   ]);
 
   const dismissAsPluckedCard = useCallback(
-    (vx: number) => {
+    (vx: number, isTouch: boolean) => {
       stopActiveAnimations();
       setIsPluckClosing(true);
 
@@ -172,7 +173,9 @@ export function PluckableBottomSheet({
             animate(x, targetX, { duration: 0.24, ease: [0.22, 1, 0.36, 1] }),
             animate(y, targetY, { duration: 0.24, ease: [0.22, 1, 0.36, 1] }),
             animate(scale, 0.86, { duration: 0.24, ease: [0.22, 1, 0.36, 1] }),
-            animate(bottomRadius, 28, { duration: 0.2, ease: "easeOut" }),
+            ...(!isTouch
+              ? [animate(bottomRadius, 28, { duration: 0.2, ease: "easeOut" })]
+              : []),
             animate(cardOpacity, 0, {
               duration: 0.22,
               ease: [0.32, 0, 0.67, 0],
@@ -208,6 +211,9 @@ export function PluckableBottomSheet({
     (e: ReactPointerEvent<HTMLDivElement>) => {
       if (isPluckClosing) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches) {
+        return;
+      }
 
       e.preventDefault();
       e.stopPropagation();
@@ -224,6 +230,7 @@ export function PluckableBottomSheet({
         vx: 0,
         vy: 0,
         detached: false,
+        isTouch: e.pointerType === "touch",
       };
 
       setIsDragging(true);
@@ -266,8 +273,12 @@ export function PluckableBottomSheet({
         stopActiveAnimations();
         animControlsRef.current = [
           animate(scale, 0.94, DETACH_SPRING),
-          animate(bottomRadius, 24, DETACH_SPRING),
-          animate(shadowProgress, 1, { duration: 0.18, ease: "easeOut" }),
+          ...(!state.isTouch
+            ? [
+                animate(bottomRadius, 24, DETACH_SPRING),
+                animate(shadowProgress, 1, { duration: 0.18, ease: "easeOut" }),
+              ]
+            : []),
           animate(scrimFactor, 0.55, { duration: 0.2, ease: "easeOut" }),
         ];
         if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
@@ -283,8 +294,12 @@ export function PluckableBottomSheet({
         const progress = clamp(-rawDy / Math.abs(DETACH_THRESHOLD_PX), 0, 1);
         animControlsRef.current = [
           animate(scale, 1 - progress * 0.04, { duration: 0.16, ease: "easeOut" }),
-          animate(bottomRadius, progress * 18, { duration: 0.16, ease: "easeOut" }),
-          animate(shadowProgress, progress * 0.55, { duration: 0.16, ease: "easeOut" }),
+          ...(!state.isTouch
+            ? [
+                animate(bottomRadius, progress * 18, { duration: 0.16, ease: "easeOut" }),
+                animate(shadowProgress, progress * 0.55, { duration: 0.16, ease: "easeOut" }),
+              ]
+            : []),
           animate(scrimFactor, 1, { duration: 0.18, ease: "easeOut" }),
         ];
       }
@@ -301,8 +316,10 @@ export function PluckableBottomSheet({
         rotateTarget.set(clamp(-rawDx * (0.01 + progress * 0.012), -4, 4));
         if (!justRedocked) {
           scale.set(1 - progress * 0.04);
-          bottomRadius.set(progress * 18);
-          shadowProgress.set(progress * 0.55);
+          if (!state.isTouch) {
+            bottomRadius.set(progress * 18);
+            shadowProgress.set(progress * 0.55);
+          }
         }
       } else {
         x.set(rawDx * 0.08);
@@ -310,8 +327,10 @@ export function PluckableBottomSheet({
         rotateTarget.set(0);
         if (!justRedocked) {
           scale.set(1);
-          bottomRadius.set(0);
-          shadowProgress.set(0);
+          if (!state.isTouch) {
+            bottomRadius.set(0);
+            shadowProgress.set(0);
+          }
         }
       }
     },
@@ -342,6 +361,7 @@ export function PluckableBottomSheet({
         state.detached ||
         (rawDy <= FLING_MIN_PULL_PX && state.vy <= FLING_VELOCITY_THRESHOLD);
       const releaseVx = state.vx;
+      const isTouch = state.isTouch;
 
       dragRef.current = null;
       setIsDragging(false);
@@ -354,7 +374,7 @@ export function PluckableBottomSheet({
       } catch {}
 
       if (shouldDismiss) {
-        dismissAsPluckedCard(releaseVx);
+        dismissAsPluckedCard(releaseVx, isTouch);
       } else {
         setIsDetached(false);
         springBackToDock();
@@ -379,7 +399,7 @@ export function PluckableBottomSheet({
       >
         <motion.div
           style={{ opacity: scrimFactor }}
-          className="h-full w-full bg-black/55 backdrop-blur-md"
+          className="h-full w-full bg-black/72 sm:bg-black/55 sm:backdrop-blur-md"
         />
       </motion.div>
 
@@ -430,7 +450,7 @@ export function PluckableBottomSheet({
             onPointerCancel={handlePointerEnd}
             onLostPointerCapture={cancelActiveDrag}
             data-grab-handle="true"
-            className="group absolute top-0 left-1/2 z-30 flex h-7 w-28 -translate-x-1/2 items-start justify-center pt-2.5 cursor-grab active:cursor-grabbing touch-none select-none"
+            className="group absolute top-0 left-1/2 z-30 hidden sm:flex h-7 w-28 -translate-x-1/2 items-start justify-center pt-2.5 cursor-grab active:cursor-grabbing touch-none select-none"
           >
             <span
               className={cn(

@@ -30,7 +30,7 @@ import {
   moveFocusSpatially,
   type ArrowDirection,
 } from "@/lib/spatial-nav";
-import { cn } from "@/lib/utils";
+import { cn, tmdbBackdropSrcSet, tmdbPosterSrcSet, tmdbSizedUrl } from "@/lib/utils";
 
 export type MediaActionType = "stream" | "copy" | "download" | "syncplay" | "report";
 
@@ -169,7 +169,7 @@ export function useResolvedBackdrop(
 }
 
 const TOOLTIP_CLASS =
-  "pointer-events-none z-[70] border-0 bg-[var(--menu-surface)] px-2.5 py-1 text-xs font-medium text-foreground backdrop-blur-xl [box-shadow:var(--menu-shadow)]";
+  "pointer-events-none z-[70] border-0 bg-[var(--menu-surface)] px-2.5 py-1 text-xs font-medium text-foreground backdrop-blur-md sm:backdrop-blur-xl [box-shadow:var(--menu-shadow)]";
 
 const BUSY_LABELS: Record<MediaActionType, string> = {
   stream: "Launching...",
@@ -185,6 +185,7 @@ interface ActionIconRowProps {
   busyAction?: MediaActionType | null;
   onAction: (action: MediaActionType) => void;
   className?: string;
+  compactDock?: boolean;
 }
 
 export function ActionIconRow({
@@ -193,6 +194,7 @@ export function ActionIconRow({
   busyAction = null,
   onAction,
   className,
+  compactDock = false,
 }: ActionIconRowProps) {
   const canSyncplay = LOCAL_DAEMON_PLAYERS.includes(playerProtocol);
   const isRowDisabled = disabled || Boolean(busyAction);
@@ -290,7 +292,14 @@ export function ActionIconRow({
 
   return (
     <TooltipProvider delayDuration={150}>
-      <div className={cn("flex flex-wrap items-center gap-2", className)}>
+      <div
+        className={cn(
+          compactDock
+            ? "flex w-full items-center gap-1.5 min-[360px]:w-auto min-[360px]:flex-wrap min-[420px]:gap-2"
+            : "flex flex-wrap items-center gap-1.5 min-[420px]:gap-2",
+          className
+        )}
+      >
         {buttons.map(({ action, label, Icon, variant, className: btnClass, iconClassName }) => {
           const isBusy = busyAction === action;
           const displayLabel = isBusy ? BUSY_LABELS[action] : label;
@@ -315,7 +324,9 @@ export function ActionIconRow({
                     onAction(action);
                   }}
                   className={cn(
-                    "h-10 w-10 rounded-xl cursor-pointer shrink-0 disabled:opacity-45",
+                    compactDock
+                      ? "h-9 flex-1 min-w-0 min-[360px]:flex-none min-[360px]:w-9 min-[360px]:shrink-0 min-[420px]:h-10 min-[420px]:w-10 rounded-lg min-[420px]:rounded-xl [&_svg]:size-[15px] min-[420px]:[&_svg]:size-[17px] cursor-pointer disabled:opacity-45"
+                      : "h-9 w-9 min-[420px]:h-10 min-[420px]:w-10 rounded-lg min-[420px]:rounded-xl [&_svg]:size-[15px] min-[420px]:[&_svg]:size-[17px] cursor-pointer shrink-0 disabled:opacity-45",
                     isBusy && "disabled:opacity-90",
                     btnClass
                   )}
@@ -400,7 +411,7 @@ export function VersionShade({
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={onClose}
-          className="absolute inset-0 z-20 bg-black/38 backdrop-blur-[2px]"
+          className="absolute inset-0 z-20 bg-black/55 sm:bg-black/38 sm:backdrop-blur-[2px]"
         />
       )}
       {action && meta && (
@@ -415,9 +426,9 @@ export function VersionShade({
           <div
             ref={shadeRef}
             tabIndex={-1}
-            className="pointer-events-auto flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-b-2xl border-x border-b border-white/10 bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--menu-shadow)] focus:outline-none"
+            className="pointer-events-auto flex max-h-full w-full max-w-md flex-col overflow-hidden rounded-b-2xl border-x border-b border-white/10 bg-[var(--menu-surface)] backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--menu-shadow)] focus:outline-none"
           >
-            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 pt-6 pb-2.5">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-white/10 px-4 pt-3.5 sm:pt-6 pb-2.5">
               <div className="flex min-w-0 items-center gap-2">
                 <MetaIcon
                   size={13}
@@ -634,29 +645,33 @@ export function MediaDetailDrawer({
                 {effectiveBackdrop ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={effectiveBackdrop}
+                    src={tmdbSizedUrl(effectiveBackdrop, "w1280")}
+                    srcSet={tmdbBackdropSrcSet(effectiveBackdrop)}
+                    sizes="100vw"
                     alt=""
+                    decoding="async"
                     className="h-full w-full object-cover object-center"
                   />
                 ) : item.posterUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
-                    src={item.posterUrl}
+                    src={tmdbSizedUrl(item.posterUrl, "w500")}
                     alt=""
-                    className="h-full w-full object-cover scale-125 blur-2xl"
+                    decoding="async"
+                    className="h-full w-full object-cover scale-125 blur-xl sm:blur-2xl"
                   />
                 ) : null}
 
-                <div className="absolute inset-0 bg-black/70" />
+                <div className="absolute inset-0 bg-black/72" />
               </div>
 
-              <div aria-hidden="true" className="h-3.5 shrink-0" />
+              <div aria-hidden="true" className="hidden sm:block h-3.5 shrink-0" />
 
               <button
                 type="button"
                 onClick={onClose}
                 aria-label="Close details"
-                className="absolute top-4 right-4 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white/90 backdrop-blur-md border border-white/10 transition-colors hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/85 cursor-pointer"
+                className="absolute top-4 right-4 z-20 inline-flex h-9 w-9 items-center justify-center rounded-full bg-black/65 sm:bg-black/50 text-white/90 sm:backdrop-blur-md border border-white/10 transition-colors hover:bg-black/75 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/85 cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -667,8 +682,11 @@ export function MediaDetailDrawer({
                     {item.posterUrl ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={item.posterUrl}
+                        src={tmdbSizedUrl(item.posterUrl, "w500")}
+                        srcSet={tmdbPosterSrcSet(item.posterUrl)}
+                        sizes="(max-width: 419px) 112px, 144px"
                         alt={item.title}
+                        decoding="async"
                         className="h-full w-full object-cover"
                       />
                     ) : (
@@ -686,7 +704,7 @@ export function MediaDetailDrawer({
                     {(item.episodeCode || item.subtitle) && (
                       <div className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-white/80">
                         {item.episodeCode && (
-                          <span className="rounded-md bg-primary/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-white border border-primary/25 backdrop-blur-sm">
+                          <span className="rounded-md bg-primary/20 px-2 py-0.5 font-mono text-[11px] font-semibold text-white border border-primary/25">
                             {item.episodeCode}
                           </span>
                         )}
@@ -710,7 +728,7 @@ export function MediaDetailDrawer({
                               className="h-3 w-px bg-white/25 shrink-0"
                             />
                           )}
-                          <span className="rounded-md bg-black/45 px-1.5 py-0.5 text-[10px] font-semibold text-white/95 border border-white/15 backdrop-blur-sm">
+                          <span className="rounded-md bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white/95 border border-white/15">
                             {singleResolution}
                           </span>
                         </>

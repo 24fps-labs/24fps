@@ -14,7 +14,7 @@ export function LoginFormSkeleton() {
       <span className="sr-only">Loading...</span>
       <Skeleton className="mb-7 sm:mb-8 w-20 sm:w-[92px] aspect-[945/834] rounded-2xl bg-foreground/[0.06]" />
 
-      <div className="w-full rounded-2xl border-0 bg-[var(--menu-surface)] backdrop-blur-2xl [box-shadow:var(--menu-shadow)]">
+      <div className="w-full rounded-2xl border-0 bg-[var(--menu-surface)] backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--menu-shadow)]">
         <div className="flex flex-col items-center space-y-2 px-6 pt-7 pb-5 sm:px-7">
           <Skeleton className="h-7 w-40 rounded-md" />
           <Skeleton className="h-4 w-64 max-w-full rounded-md" />
@@ -67,15 +67,15 @@ export function NavbarSkeleton({ variant = "bar" }: { variant?: "split" | "bar" 
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-3 z-40 flex justify-center px-4 md:px-6"
       >
-        <div className="flex w-full items-center justify-between gap-1.5 rounded-2xl bg-[var(--menu-surface)] px-1.5 py-1.5 backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)] min-[560px]:gap-3 min-[560px]:bg-transparent min-[560px]:p-0 min-[560px]:shadow-none min-[560px]:backdrop-blur-none">
-          <div className="flex items-center gap-1 rounded-2xl bg-transparent p-0 min-[560px]:bg-[var(--menu-surface)] min-[560px]:p-[5px] min-[560px]:backdrop-blur-2xl min-[560px]:[box-shadow:var(--nav-shadow-idle)]">
+        <div className="flex w-full items-center justify-between gap-1.5 rounded-2xl bg-[var(--menu-surface)] px-1.5 py-1.5 backdrop-blur-md [box-shadow:var(--nav-shadow-idle)] min-[560px]:gap-3 min-[560px]:bg-transparent min-[560px]:p-0 min-[560px]:shadow-none min-[560px]:backdrop-blur-none">
+          <div className="flex items-center gap-1 rounded-2xl bg-transparent p-0 min-[560px]:bg-[var(--menu-surface)] min-[560px]:p-[5px] min-[560px]:backdrop-blur-md sm:min-[560px]:backdrop-blur-2xl min-[560px]:[box-shadow:var(--nav-shadow-idle)]">
             <Skeleton className="ml-1 mr-1 h-[20px] w-[23px] rounded-md min-[560px]:ml-1.5 min-[560px]:mr-[11px] min-[560px]:h-[22px] min-[560px]:w-[25px]" />
             <div className="flex items-center gap-0.5 rounded-xl bg-muted/80 p-0.5 min-[560px]:gap-1 min-[560px]:rounded-none min-[560px]:bg-transparent min-[560px]:p-0">
               <Skeleton className="h-[30px] w-[78px] rounded-lg min-[560px]:w-20" />
               <Skeleton className="h-[30px] w-[74px] rounded-lg" />
             </div>
           </div>
-          <div className="flex items-center gap-1.5 rounded-2xl bg-transparent p-0 min-[560px]:bg-[var(--menu-surface)] min-[560px]:p-1 min-[560px]:backdrop-blur-2xl min-[560px]:[box-shadow:var(--nav-shadow-idle)]">
+          <div className="flex items-center gap-1.5 rounded-2xl bg-transparent p-0 min-[560px]:bg-[var(--menu-surface)] min-[560px]:p-1 min-[560px]:backdrop-blur-md sm:min-[560px]:backdrop-blur-2xl min-[560px]:[box-shadow:var(--nav-shadow-idle)]">
             <Skeleton className="h-9 w-9 rounded-xl min-[560px]:h-8 min-[560px]:w-8" />
             <Skeleton className="h-9 w-14 rounded-full min-[560px]:h-8 min-[560px]:w-12" />
           </div>
@@ -89,7 +89,7 @@ export function NavbarSkeleton({ variant = "bar" }: { variant?: "split" | "bar" 
       aria-hidden="true"
       className="pointer-events-none fixed inset-x-0 top-3 z-40 flex justify-center px-3 sm:px-4"
     >
-      <div className="flex w-full max-w-[1080px] items-center justify-between gap-3 rounded-2xl bg-[var(--menu-surface)] px-2 py-1.5 backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]">
+      <div className="flex w-full max-w-[1080px] items-center justify-between gap-3 rounded-2xl bg-[var(--menu-surface)] px-2 py-1.5 backdrop-blur-md sm:backdrop-blur-2xl [box-shadow:var(--nav-shadow-idle)]">
         <div className="flex flex-1 items-center justify-between gap-2 sm:gap-3 min-w-0">
           <div className="flex items-center gap-2.5 shrink-0">
             <Skeleton className="ml-1.5 h-[22px] w-[25px] rounded-md" />

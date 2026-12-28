@@ -3,7 +3,7 @@
 import { Film } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { LibraryGridSkeleton } from "@/components/skeletons";
-import { memo, useCallback, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useMemo, useRef, useState, type RefObject } from "react";
 import {
   copyMediaLink,
   downloadMediaFile,
@@ -20,13 +20,75 @@ import {
   type MediaDrawerItem,
   type MediaDrawerVersion,
 } from "@/components/media-detail-drawer";
+import { tmdbPosterSrcSet, tmdbSizedUrl } from "@/lib/utils";
 import type { MovieGroup } from "@/lib/types";
+
+const POSTER_SIZES =
+  "(max-width: 639px) 50vw, (max-width: 767px) 33vw, (max-width: 1023px) 25vw, 20vw";
+
+interface MovieCardProps {
+  movieGroup: MovieGroup;
+  onSelect: (mediaId: number) => void;
+}
+
+const MovieCard = memo(function MovieCard({ movieGroup, onSelect }: MovieCardProps) {
+  return (
+    <Card
+      role="button"
+      tabIndex={0}
+      onClick={() => onSelect(movieGroup.media_id)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onSelect(movieGroup.media_id);
+        }
+      }}
+      className="navigable-card contain-card group relative overflow-hidden rounded-xl border-0 bg-card transition-shadow duration-300 [@media(hover:hover)]:hover:shadow-2xl [@media(hover:hover)]:hover:shadow-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:outline-none cursor-pointer"
+    >
+      <div className="relative aspect-2/3 w-full overflow-hidden bg-muted/40">
+        {movieGroup.poster_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={tmdbSizedUrl(movieGroup.poster_url, "w500")}
+            srcSet={tmdbPosterSrcSet(movieGroup.poster_url)}
+            sizes={POSTER_SIZES}
+            alt={movieGroup.title}
+            className="h-full w-full object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-105"
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted/50 to-muted/20 text-muted-foreground">
+            <Film size={48} className="opacity-40" />
+          </div>
+        )}
+
+        <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black via-black/75 to-transparent pt-20 pb-3 px-3.5 pointer-events-none">
+          <h3 className="text-base sm:text-lg font-display font-bold text-white leading-snug line-clamp-2 drop-shadow-lg tracking-wide transition-colors">
+            {movieGroup.title}
+          </h3>
+          {movieGroup.year && (
+            <p className="mt-0.5 text-[11px] font-medium text-white/70 tabular-nums">
+              {movieGroup.year}
+            </p>
+          )}
+        </div>
+
+        <WatchedProgressBar
+          percent={movieGroup.percent ?? null}
+          completed={movieGroup.completed}
+        />
+      </div>
+    </Card>
+  );
+});
 
 interface MoviesGridProps {
   movies: MovieGroup[];
   isLoading: boolean;
   searchQuery: string;
   playerProtocol: string;
+  scrollRef?: RefObject<HTMLElement | null>;
   selectedMovieId?: number | null;
   onSelectMovie?: (mediaId: number | null) => void;
 }
@@ -36,6 +98,7 @@ export const MoviesGrid = memo(function MoviesGrid({
   isLoading,
   searchQuery,
   playerProtocol,
+  scrollRef,
   selectedMovieId: controlledSelectedMovieId,
   onSelectMovie,
 }: MoviesGridProps) {
@@ -153,6 +216,24 @@ export const MoviesGrid = memo(function MoviesGrid({
     setSelectedMovieId(null);
   }, [setSelectedMovieId]);
 
+  const handleCardSelect = useCallback(
+    (mediaId: number) => {
+      setSelectedMovieId(mediaId);
+    },
+    [setSelectedMovieId]
+  );
+
+  const renderMovieCard = useCallback(
+    (movieGroup: MovieGroup) => (
+      <MovieCard
+        key={movieGroup.media_id}
+        movieGroup={movieGroup}
+        onSelect={handleCardSelect}
+      />
+    ),
+    [handleCardSelect]
+  );
+
   if (isLoading) {
     return <LibraryGridSkeleton />;
   }
@@ -169,54 +250,8 @@ export const MoviesGrid = memo(function MoviesGrid({
 
   return (
     <>
-      <VirtualGrid items={filtered}>
-        {(movieGroup) => (
-              <Card
-                key={movieGroup.media_id}
-                role="button"
-                tabIndex={0}
-                onClick={() => setSelectedMovieId(movieGroup.media_id)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setSelectedMovieId(movieGroup.media_id);
-                  }
-                }}
-                className="navigable-card group relative overflow-hidden rounded-xl border-0 bg-card transition-shadow duration-300 hover:shadow-2xl hover:shadow-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:outline-none cursor-pointer"
-              >
-                <div className="relative aspect-2/3 w-full overflow-hidden bg-muted/40">
-                  {movieGroup.poster_url ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={movieGroup.poster_url}
-                      alt={movieGroup.title}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                      loading="lazy"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted/50 to-muted/20 text-muted-foreground">
-                      <Film size={48} className="opacity-40" />
-                    </div>
-                  )}
-
-                  <div className="absolute inset-x-0 bottom-0 bg-linear-to-t from-black via-black/75 to-transparent pt-20 pb-3 px-3.5 pointer-events-none">
-                    <h3 className="text-base sm:text-lg font-display font-bold text-white leading-snug line-clamp-2 drop-shadow-lg tracking-wide transition-colors">
-                      {movieGroup.title}
-                    </h3>
-                    {movieGroup.year && (
-                      <p className="mt-0.5 text-[11px] font-medium text-white/70 tabular-nums">
-                        {movieGroup.year}
-                      </p>
-                    )}
-                  </div>
-
-                  <WatchedProgressBar
-                    percent={movieGroup.percent ?? null}
-                    completed={movieGroup.completed}
-                  />
-                </div>
-              </Card>
-            )}
+      <VirtualGrid items={filtered} scrollRef={scrollRef}>
+        {renderMovieCard}
       </VirtualGrid>
 
       <MediaDetailDrawer
@@ -231,15 +266,17 @@ export const MoviesGrid = memo(function MoviesGrid({
         onExecuteAction={handleDrawerAction}
       />
 
-      <ReportIssueDialog
-        open={!!reportTarget}
-        onOpenChange={(open) => {
-          if (!open) setReportTarget(null);
-        }}
-        mediaId={reportTarget?.mediaId}
-        fileId={reportTarget?.fileId}
-        mediaLabel={reportTarget?.label}
-      />
+      {reportTarget && (
+        <ReportIssueDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setReportTarget(null);
+          }}
+          mediaId={reportTarget.mediaId}
+          fileId={reportTarget.fileId}
+          mediaLabel={reportTarget.label}
+        />
+      )}
     </>
   );
 });
