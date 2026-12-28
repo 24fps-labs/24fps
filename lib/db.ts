@@ -330,6 +330,23 @@ export async function updateAccountTokens(
   }
 }
 
+export async function expireAccountToken(torboxAccountId: number, accessToken: string) {
+  const db = getDb();
+  try {
+    await db
+      .update(adminTorboxAccounts)
+      .set({ tokenExpiresAt: 0 })
+      .where(
+        and(
+          eq(adminTorboxAccounts.id, torboxAccountId),
+          eq(adminTorboxAccounts.accessToken, accessToken)
+        )
+      );
+  } catch (e) {
+    dbLog.error({ err: e, torboxAccountId }, "Failed to expire TorBox account token");
+  }
+}
+
 export async function updateAccountError(torboxAccountId: number, message: string) {
   const db = getDb();
   try {
