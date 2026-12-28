@@ -113,7 +113,20 @@ export async function downloadMediaFile(fileId: number): Promise<void> {
     });
     return;
   }
-  window.open(cdnUrl, "_blank", "noopener,noreferrer");
+
+  const openDownload = () => {
+    window.open(cdnUrl, "_blank", "noopener,noreferrer");
+  };
+
+  if (navigator.userActivation && !navigator.userActivation.isActive) {
+    toast.info("Your download is ready", {
+      duration: 60_000,
+      action: { label: "Download", onClick: openDownload },
+    });
+    return;
+  }
+
+  openDownload();
   toast.success("Download started");
 }
 
