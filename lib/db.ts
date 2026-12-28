@@ -801,6 +801,7 @@ export async function upsertWatchedPosition(
       });
   } catch (e) {
     dbLog.error({ err: e, userId, fileId }, "Failed to upsert watch progress");
+    throw e;
   }
 }
 
@@ -826,6 +827,7 @@ export async function hideFromContinueWatching(userId: number, fileId: number) {
       });
   } catch (e) {
     dbLog.error({ err: e, userId, fileId }, "Failed to hide item from continue watching");
+    throw e;
   }
 }
 
