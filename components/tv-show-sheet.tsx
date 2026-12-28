@@ -79,6 +79,18 @@ function pickInitialEpisode(season: TvSeasonGroup | undefined): TvEpisodeGroup |
   );
 }
 
+function pickInitialSeason(seasons: TvSeasonGroup[]): TvSeasonGroup {
+  const lastWatched = seasons.findLastIndex((s) =>
+    s.episodes.some((ep) => ep.completed || ep.percent > 0)
+  );
+  if (lastWatched === -1) return seasons[0];
+  const finished = seasons[lastWatched].episodes.every(
+    (ep) => ep.completed || ep.episode_number == null
+  );
+  if (!finished) return seasons[lastWatched];
+  return seasons[lastWatched + 1] ?? seasons[0];
+}
+
 interface EpisodeCardProps {
   ep: TvEpisodeGroup;
   epKey: string;
@@ -211,7 +223,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
 
         const seasons = data.seasons || [];
         if (seasons.length > 0) {
-          let initialSeason = seasons[0].seasonNumber;
+          let initialSeason = pickInitialSeason(seasons).seasonNumber;
           try {
             const saved = sessionStorage.getItem(`webdoma_season_${showId}`);
             const parsed = saved ? parseInt(saved, 10) : NaN;
