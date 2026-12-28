@@ -577,7 +577,7 @@ export async function getMoviesForUser(userId: number): Promise<MovieGroup[]> {
     return Array.from(grouped.values());
   } catch (e) {
     dbLog.error({ err: e, userId }, "Failed to fetch curated movies");
-    return [];
+    throw e;
   }
 }
 
@@ -616,7 +616,7 @@ export async function getTvShowsForUser(): Promise<TvShowItem[]> {
     return (result.rows as unknown as TvShowItem[]) || [];
   } catch (e) {
     dbLog.error({ err: e }, "Failed to fetch curated TV shows");
-    return [];
+    throw e;
   }
 }
 
