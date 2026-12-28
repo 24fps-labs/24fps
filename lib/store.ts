@@ -11,7 +11,7 @@ const PLAYER_PROTOCOL_STORAGE_KEY = "24fps-player-protocol";
 const CUSTOM_TEMPLATE_STORAGE_KEY = "24fps-custom-template";
 const ACTIVE_TAB_KEY = "webdoma_activeTab";
 
-export type LibraryTab = "movies" | "tv";
+export type LibraryTab = "home" | "movies" | "tv";
 
 function writeSessionValue(key: string, value: string): void {
   if (typeof window === "undefined") return;
@@ -37,7 +37,7 @@ interface UiStoreState {
 }
 
 export const useFileStore = create<UiStoreState>((set, get) => ({
-  activeTab: "movies",
+  activeTab: "home",
   selectedShowId: null,
   isNavScrolled: false,
   searchQuery: "",
@@ -51,7 +51,10 @@ export const useFileStore = create<UiStoreState>((set, get) => ({
     if (typeof window === "undefined") return;
     try {
       const saved = sessionStorage.getItem(ACTIVE_TAB_KEY);
-      if ((saved === "movies" || saved === "tv") && get().activeTab !== saved) {
+      if (
+        (saved === "home" || saved === "movies" || saved === "tv") &&
+        get().activeTab !== saved
+      ) {
         set({ activeTab: saved });
       }
     } catch {}
@@ -102,7 +105,7 @@ export async function clearPersistedUserData(): Promise<void> {
   }
 
   useFileStore.setState({
-    activeTab: "movies",
+    activeTab: "home",
     searchQuery: "",
     selectedShowId: null,
     isNavScrolled: false,

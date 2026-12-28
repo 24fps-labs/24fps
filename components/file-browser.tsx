@@ -1,26 +1,41 @@
 "use client";
 
-import { memo, useDeferredValue, useEffect, useState, useCallback, useRef, type RefObject } from "react";
-import { MoviesGrid } from "@/components/movies-grid";
-import { TvShowsGrid } from "@/components/tv-shows-grid";
-import { ContinueWatchingRow } from "@/components/continue-watching-row";
 import {
-  HeroBanner,
-  moviesToBannerItems,
-  pickRandomBannerItems,
-  tvShowsToBannerItems,
-  type BannerItem,
-} from "@/components/hero-banner";
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
+import dynamic from "next/dynamic";
+import { Film, Tv } from "lucide-react";
 import { toast } from "sonner";
-import { getCachedData, setCachedData } from "@/lib/library-cache";
+import { ContinueWatchingRow } from "@/components/continue-watching-row";
+import { HeroBanner, type BannerItem } from "@/components/hero-banner";
+import { HomeShelf } from "@/components/home-shelf";
+import { MoviesGrid } from "@/components/movies-grid";
+import { LibraryGridSkeleton } from "@/components/skeletons";
+import { TvShowsGrid } from "@/components/tv-shows-grid";
+
+const TvShowSheet = dynamic(
+  () => import("@/components/tv-show-sheet").then((mod) => mod.TvShowSheet),
+  { ssr: false }
+);
+import { Card } from "@/components/ui/card";
+import { WatchedProgressBar } from "@/components/watched-progress-bar";
 import { extractBannerThemeColors } from "@/lib/banner-color";
-import { clearPersistedUserData, useFileStore } from "@/lib/store";
+import { getCachedData, setCachedData } from "@/lib/library-cache";
+import { clearPersistedUserData, useFileStore, type LibraryTab } from "@/lib/store";
 import { applyThemeColors, getStoredCustomThemeColors } from "@/lib/themes";
-import { safeParseJson } from "@/lib/utils";
-import type { MovieGroup, TvShowItem } from "@/lib/types";
+import { safeParseJson, tmdbPosterSrcSet, tmdbSizedUrl } from "@/lib/utils";
+import type { FeaturedBannerItem, MovieGroup, TvShowItem } from "@/lib/types";
 
 const SEARCH_DEBOUNCE_MS = 700;
 const VISIBILITY_RELOAD_MIN_INTERVAL_MS = 10_000;
+const HOME_SHELF_LIMIT = 14;
 
 function useDebouncedSearch(query: string, delayMs: number): string {
   const [debounced, setDebounced] = useState(query);
@@ -33,10 +48,126 @@ function useDebouncedSearch(query: string, delayMs: number): string {
   return query === "" ? "" : debounced;
 }
 
+function featuredItemsToBannerItems(
+  items: FeaturedBannerItem[],
+  movieMap: Map<number, MovieGroup>
+): BannerItem[] {
+  return items.map((item) => {
+    const movie = item.media_type === "movie" ? movieMap.get(item.media_id) : undefined;
+    return {
+      key: `${item.media_type}:${item.media_id}`,
+      kind: item.media_type,
+      mediaId: item.media_id,
+      tmdbId: item.tmdb_id,
+      title: item.title,
+      year: item.year,
+      posterUrl: item.poster_url,
+      backdropUrl: item.backdrop_url,
+      overview: item.overview,
+      genres: item.genres,
+      runtimeMinutes: item.runtime_minutes,
+      percent: movie?.percent,
+      completed: movie?.completed,
+    };
+  });
+}
+
+interface HomePosterItem {
+  key: string;
+  kind: "movie" | "tv";
+  mediaId: number;
+  title: string;
+  year: string | null;
+  posterUrl: string | null;
+  runtimeMinutes: number | null;
+  createdAt: string;
+  percent?: number;
+  completed?: boolean;
+}
+
+function HomeShelfCard({
+  item,
+  showKindBadge = false,
+  onClick,
+}: {
+  item: HomePosterItem;
+  showKindBadge?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <Card
+      role="button"
+      tabIndex={0}
+      onClick={onClick}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      }}
+      className="navigable-card contain-card shrink-0 snap-start w-[144px] sm:w-[168px] group relative rounded-xl border-0 bg-transparent transition-shadow duration-300 [@media(hover:hover)]:hover:shadow-2xl [@media(hover:hover)]:hover:shadow-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:outline-none cursor-pointer"
+    >
+      <div
+        className={
+          item.posterUrl
+            ? "relative aspect-2/3 w-full overflow-hidden rounded-xl bg-black isolate [clip-path:inset(0_round_calc(var(--radius)+4px))]"
+            : "relative aspect-2/3 w-full overflow-hidden rounded-xl bg-muted/40 isolate [clip-path:inset(0_round_calc(var(--radius)+4px))]"
+        }
+      >
+        {item.posterUrl ? (
+          <div className="poster-fade-mask h-full w-full">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={tmdbSizedUrl(item.posterUrl, "w500")}
+              srcSet={tmdbPosterSrcSet(item.posterUrl)}
+              sizes="(max-width: 639px) 144px, 168px"
+              alt={item.title}
+              className="h-full w-full object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-105"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted/50 to-muted/20 text-muted-foreground">
+            {item.kind === "tv" ? (
+              <Tv size={36} className="opacity-40" />
+            ) : (
+              <Film size={36} className="opacity-40" />
+            )}
+          </div>
+        )}
+
+        {showKindBadge && (
+          <span
+            title={item.kind === "tv" ? "Series" : "Movie"}
+            aria-label={item.kind === "tv" ? "Series" : "Movie"}
+            className="pointer-events-none absolute top-2 left-2 inline-flex h-6 w-6 items-center justify-center rounded-lg bg-black/50 text-white/90 backdrop-blur-sm shadow-sm"
+          >
+            {item.kind === "tv" ? <Tv size={12} /> : <Film size={12} />}
+          </span>
+        )}
+
+        <div className="absolute inset-x-0 bottom-0 pb-2.5 px-3 pointer-events-none">
+          <h3 className="text-sm font-display font-bold text-white leading-snug line-clamp-2 drop-shadow-lg">
+            {item.title}
+          </h3>
+        </div>
+
+        {item.kind === "movie" && (
+          <WatchedProgressBar
+            percent={item.percent ?? null}
+            completed={item.completed}
+          />
+        )}
+      </div>
+    </Card>
+  );
+}
+
 interface FileBrowserProps {
   userId: number;
   playerProtocol: string;
-  initialTab?: "movies" | "tv";
+  initialTab?: LibraryTab;
   initialShowId?: number | null;
   initialQuery?: string;
 }
@@ -47,6 +178,10 @@ interface ActiveLibraryGridProps {
   tvShows: TvShowItem[];
   isMoviesLoading: boolean;
   isTvLoading: boolean;
+  movieGenre: string | null;
+  tvGenre: string | null;
+  onSelectMovieGenre: (genre: string | null) => void;
+  onSelectTvGenre: (genre: string | null) => void;
   playerProtocol: string;
   scrollRef: RefObject<HTMLDivElement | null>;
   selectedMovieId: number | null;
@@ -61,6 +196,10 @@ const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
   tvShows,
   isMoviesLoading,
   isTvLoading,
+  movieGenre,
+  tvGenre,
+  onSelectMovieGenre,
+  onSelectTvGenre,
   playerProtocol,
   scrollRef,
   selectedMovieId,
@@ -79,6 +218,8 @@ const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
         movies={movies}
         isLoading={isMoviesLoading}
         searchQuery={deferredSearchQuery}
+        selectedGenre={movieGenre}
+        onSelectGenre={onSelectMovieGenre}
         playerProtocol={playerProtocol}
         scrollRef={scrollRef}
         selectedMovieId={selectedMovieId}
@@ -92,6 +233,8 @@ const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
       shows={tvShows}
       isLoading={isTvLoading}
       searchQuery={deferredSearchQuery}
+      selectedGenre={tvGenre}
+      onSelectGenre={onSelectTvGenre}
       playerProtocol={playerProtocol}
       scrollRef={scrollRef}
       selectedShowId={selectedShowId}
@@ -109,7 +252,8 @@ export function FileBrowser({
 }: FileBrowserProps) {
   const activeTab = useFileStore((s) => s.activeTab);
   const selectedShowId = useFileStore((s) => s.selectedShowId);
-  const hasSearchQuery = useFileStore((s) => s.searchQuery.trim().length > 0);
+  const searchQuery = useFileStore((s) => s.searchQuery);
+  const hasSearchQuery = searchQuery.trim().length > 0;
   const dynamicBannerColors = useFileStore((s) => s.dynamicBannerColors);
   const setActiveTab = useFileStore((s) => s.setActiveTab);
   const hydrateActiveTab = useFileStore((s) => s.hydrateActiveTab);
@@ -117,6 +261,11 @@ export function FileBrowser({
   const setIsNavScrolled = useFileStore((s) => s.setIsNavScrolled);
   const hydrateDynamicBannerColors = useFileStore((s) => s.hydrateDynamicBannerColors);
   const setSearchQuery = useFileStore((s) => s.setSearchQuery);
+  const debouncedHomeSearch = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
+  const deferredHomeSearch = useDeferredValue(
+    searchQuery.trim() === "" ? "" : debouncedHomeSearch
+  );
+
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentStartRef = useRef<HTMLDivElement>(null);
   const loadAbortRef = useRef<AbortController | null>(null);
@@ -130,6 +279,7 @@ export function FileBrowser({
 
   const [isInitialized, setIsInitialized] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [isBannersLoading, setIsBannersLoading] = useState(true);
   const [loadedTabs, setLoadedTabs] = useState<{ movies: boolean; tv: boolean }>({
     movies: false,
     tv: false,
@@ -138,6 +288,28 @@ export function FileBrowser({
   useEffect(() => {
     loadedTabsRef.current = loadedTabs;
   }, [loadedTabs]);
+
+  const [movies, setMovies] = useState<MovieGroup[]>([]);
+  const [tvShows, setTvShows] = useState<TvShowItem[]>([]);
+  const [featuredBanners, setFeaturedBanners] = useState<FeaturedBannerItem[]>([]);
+  const [selectedMovieId, setSelectedMovieId] = useState<number | null>(null);
+  const [showSheetLoaded, setShowSheetLoaded] = useState(false);
+  if (selectedShowId != null && activeTab === "home" && !showSheetLoaded) {
+    setShowSheetLoaded(true);
+  }
+  const [movieGenre, setMovieGenre] = useState<string | null>(null);
+  const [tvGenre, setTvGenre] = useState<string | null>(null);
+  const [activeBannerItem, setActiveBannerItem] = useState<BannerItem | null>(null);
+
+  const handleSelectMovieGenre = useCallback((genre: string | null) => {
+    setMovieGenre(genre);
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, []);
+
+  const handleSelectTvGenre = useCallback((genre: string | null) => {
+    setTvGenre(genre);
+    scrollRef.current?.scrollTo({ top: 0 });
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -173,11 +345,14 @@ export function FileBrowser({
     [setSelectedShowId]
   );
 
-  const showBanner = !hasSearchQuery;
-  const showBannerRef = useRef(showBanner);
+  const hasBannerToShow =
+    activeTab === "home" &&
+    !hasSearchQuery &&
+    (isBannersLoading || featuredBanners.length > 0);
+  const showBannerRef = useRef(hasBannerToShow);
   useEffect(() => {
-    showBannerRef.current = showBanner;
-  }, [showBanner]);
+    showBannerRef.current = hasBannerToShow;
+  }, [hasBannerToShow]);
 
   const measureNavThreshold = useCallback(() => {
     const contentEl = contentStartRef.current;
@@ -223,12 +398,13 @@ export function FileBrowser({
           }
         });
       } else {
-        syncNavScrolled(scrollRef.current.scrollTop, true);
+        scrollRef.current.scrollTop = 0;
+        syncNavScrolled(0, true);
       }
     } else if (scrollRef.current) {
       syncNavScrolled(scrollRef.current.scrollTop, true);
     }
-  }, [isLoading, activeTab, showBanner, measureNavThreshold, syncNavScrolled]);
+  }, [isLoading, activeTab, hasBannerToShow, measureNavThreshold, syncNavScrolled]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -314,15 +490,6 @@ export function FileBrowser({
     }
   }, [activeTab, isLoading, syncNavScrolled]);
 
-  const [movies, setMovies] = useState<MovieGroup[]>([]);
-  const [tvShows, setTvShows] = useState<TvShowItem[]>([]);
-  const [selectedMovieId, setSelectedMovieId] = useState<number | null>(null);
-  const [bannerByTab, setBannerByTab] = useState<{
-    movies: BannerItem[];
-    tv: BannerItem[];
-  }>({ movies: [], tv: [] });
-  const [activeBannerItem, setActiveBannerItem] = useState<BannerItem | null>(null);
-
   const handleActiveBannerChange = useCallback((item: BannerItem | null) => {
     setActiveBannerItem((prev) => (prev?.key === item?.key ? prev : item));
   }, []);
@@ -352,113 +519,138 @@ export function FileBrowser({
     setLoadedTabs((prev) => (prev[tab] ? prev : { ...prev, [tab]: true }));
   }, []);
 
-  const applyTabItems = useCallback(
-    (tab: "movies" | "tv", items: MovieGroup[] | TvShowItem[]) => {
-      if (activeTabRef.current !== tab) return;
-      if (tab === "movies") {
-        const movieItems = items as MovieGroup[];
-        setMovies(movieItems);
-        setBannerByTab((prev) => {
-          const idMap = new Map(
-            moviesToBannerItems(movieItems).map((b) => [b.mediaId, b])
-          );
-          const allStillPresent =
-            prev.movies.length > 0 &&
-            prev.movies.every((b) => idMap.has(b.mediaId));
-          if (allStillPresent) {
-            return {
-              ...prev,
-              movies: prev.movies.map((b) => idMap.get(b.mediaId)!),
-            };
-          }
-          return {
-            ...prev,
-            movies: pickRandomBannerItems(Array.from(idMap.values()), 5),
-          };
-        });
-      } else {
-        const showItems = items as TvShowItem[];
-        setTvShows(showItems);
-        setBannerByTab((prev) => {
-          const idMap = new Map(
-            tvShowsToBannerItems(showItems).map((b) => [b.mediaId, b])
-          );
-          const allStillPresent =
-            prev.tv.length > 0 && prev.tv.every((b) => idMap.has(b.mediaId));
-          if (allStillPresent) {
-            return {
-              ...prev,
-              tv: prev.tv.map((b) => idMap.get(b.mediaId)!),
-            };
-          }
-          return {
-            ...prev,
-            tv: pickRandomBannerItems(Array.from(idMap.values()), 5),
-          };
-        });
+  const fetchTabSlice = useCallback(
+    async (
+      tab: "movies" | "tv",
+      forceRefresh: boolean,
+      signal: AbortSignal,
+      seq: number
+    ) => {
+      const cacheKey = `${userId}:v3:${tab}`;
+      const cached = await getCachedData<MovieGroup[] | TvShowItem[]>(cacheKey);
+      if (seq !== loadSeqRef.current || signal.aborted) return;
+
+      if (cached.data !== null && !forceRefresh) {
+        if (tab === "movies") setMovies(cached.data as MovieGroup[]);
+        else setTvShows(cached.data as TvShowItem[]);
+        markTabLoaded(tab);
       }
-      markTabLoaded(tab);
+
+      const headers: Record<string, string> = {};
+      if (cached.etag && !forceRefresh) {
+        headers["If-None-Match"] = cached.etag;
+      }
+
+      const res = await fetch(`/api/library/${tab}`, {
+        headers,
+        signal,
+        ...(forceRefresh ? { cache: "no-store" as const } : {}),
+      });
+      if (seq !== loadSeqRef.current || signal.aborted) return;
+
+      if (res.status === 401 || res.status === 403) {
+        await clearPersistedUserData();
+        window.location.href = "/login";
+        return;
+      }
+
+      if (res.status === 304) {
+        markTabLoaded(tab);
+        return;
+      }
+
+      if (res.ok) {
+        const { data: json } = await safeParseJson(res);
+        if (seq !== loadSeqRef.current || signal.aborted) return;
+        if (json) {
+          const items = tab === "tv" ? json.shows || [] : json.items || [];
+          const newEtag = res.headers.get("etag");
+          if (tab === "movies") setMovies(items as MovieGroup[]);
+          else setTvShows(items as TvShowItem[]);
+          markTabLoaded(tab);
+          await setCachedData(cacheKey, newEtag, items);
+        }
+      }
     },
-    [markTabLoaded]
+    [userId, markTabLoaded]
+  );
+
+  const fetchBanners = useCallback(
+    async (forceRefresh: boolean, signal: AbortSignal, seq: number) => {
+      const cacheKey = `${userId}:v1:banners`;
+      const cached = await getCachedData<FeaturedBannerItem[]>(cacheKey);
+      if (seq !== loadSeqRef.current || signal.aborted) return;
+
+      if (cached.data !== null && !forceRefresh) {
+        setFeaturedBanners(cached.data);
+        setIsBannersLoading(false);
+      }
+
+      const headers: Record<string, string> = {};
+      if (cached.etag && !forceRefresh) {
+        headers["If-None-Match"] = cached.etag;
+      }
+
+      const res = await fetch("/api/banners", {
+        headers,
+        signal,
+        ...(forceRefresh ? { cache: "no-store" as const } : {}),
+      });
+      if (seq !== loadSeqRef.current || signal.aborted) return;
+
+      if (res.status === 401 || res.status === 403) {
+        await clearPersistedUserData();
+        window.location.href = "/login";
+        return;
+      }
+
+      if (res.status === 304) {
+        setIsBannersLoading(false);
+        return;
+      }
+
+      if (res.ok) {
+        const { data: json } = await safeParseJson<{ banners?: FeaturedBannerItem[] }>(
+          res
+        );
+        if (seq !== loadSeqRef.current || signal.aborted) return;
+        if (json && Array.isArray(json.banners)) {
+          setFeaturedBanners(json.banners);
+          await setCachedData(cacheKey, res.headers.get("etag"), json.banners);
+        }
+      }
+      setIsBannersLoading(false);
+    },
+    [userId]
   );
 
   const loadLibrary = useCallback(
     async (forceRefresh = false) => {
       const currentTab = activeTab;
-      const cacheKey = `${userId}:v2:${currentTab}`;
       const seq = ++loadSeqRef.current;
       loadAbortRef.current?.abort();
       const controller = new AbortController();
       loadAbortRef.current = controller;
       lastLoadAtRef.current = Date.now();
 
-      const cached = await getCachedData<MovieGroup[] | TvShowItem[]>(cacheKey);
-      if (seq !== loadSeqRef.current || controller.signal.aborted) return;
-
-      if (cached.data !== null && !forceRefresh) {
-        applyTabItems(currentTab, cached.data);
-        setIsLoading(false);
-      } else if (!loadedTabsRef.current[currentTab]) {
+      if (
+        forceRefresh ||
+        (currentTab === "home"
+          ? !loadedTabsRef.current.movies || !loadedTabsRef.current.tv
+          : !loadedTabsRef.current[currentTab])
+      ) {
         setIsLoading(true);
       }
 
       try {
-        const endpoint = `/api/library/${currentTab}`;
-        const headers: Record<string, string> = {};
-        if (cached.etag && !forceRefresh) {
-          headers["If-None-Match"] = cached.etag;
-        }
-
-        const res = await fetch(endpoint, {
-          headers,
-          signal: controller.signal,
-          ...(forceRefresh ? { cache: "no-store" as const } : {}),
-        });
-
-        if (seq !== loadSeqRef.current || controller.signal.aborted) return;
-
-        if (res.status === 401 || res.status === 403) {
-          await clearPersistedUserData();
-          window.location.href = "/login";
-          return;
-        }
-
-        if (res.status === 304) {
-          markTabLoaded(currentTab);
-          setIsLoading(false);
-          return;
-        }
-
-        if (res.ok) {
-          const { data: json } = await safeParseJson(res);
-          if (seq !== loadSeqRef.current || controller.signal.aborted) return;
-          if (json) {
-            const items = currentTab === "tv" ? json.shows || [] : json.items || [];
-            const newEtag = res.headers.get("etag");
-
-            applyTabItems(currentTab, items);
-            await setCachedData(cacheKey, newEtag, items);
-          }
+        if (currentTab === "home") {
+          await Promise.all([
+            fetchTabSlice("movies", forceRefresh, controller.signal, seq),
+            fetchTabSlice("tv", forceRefresh, controller.signal, seq),
+            fetchBanners(forceRefresh, controller.signal, seq),
+          ]);
+        } else {
+          await fetchTabSlice(currentTab, forceRefresh, controller.signal, seq);
         }
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") return;
@@ -467,12 +659,12 @@ export function FileBrowser({
         toast.error("Failed to load library content");
       } finally {
         if (seq === loadSeqRef.current) {
-          markTabLoaded(currentTab);
           setIsLoading(false);
+          setIsBannersLoading(false);
         }
       }
     },
-    [userId, activeTab, applyTabItems, markTabLoaded]
+    [activeTab, fetchTabSlice, fetchBanners]
   );
 
   useEffect(() => {
@@ -504,7 +696,7 @@ export function FileBrowser({
   useEffect(() => {
     if (!isInitialized) return;
     const handleFilesUpdated = () => {
-      loadLibrary(true);
+      void loadLibrary(true);
     };
     window.addEventListener("torrent-files-updated", handleFilesUpdated);
     return () => window.removeEventListener("torrent-files-updated", handleFilesUpdated);
@@ -536,23 +728,30 @@ export function FileBrowser({
       }
 
       if (selectedShowId != null || selectedMovieId != null) {
-        if (e.key === "Tab" || (e.ctrlKey && (e.key === "1" || e.key === "2"))) {
+        if (
+          e.key === "Tab" ||
+          (e.ctrlKey && (e.key === "1" || e.key === "2" || e.key === "3"))
+        ) {
           return;
         }
       }
 
       if (e.key === "Tab") {
         e.preventDefault();
-        setActiveTab(activeTabRef.current === "movies" ? "tv" : "movies");
+        const order: LibraryTab[] = ["home", "movies", "tv"];
+        const idx = order.indexOf(activeTabRef.current);
+        const next = order[(idx + 1) % order.length];
+        setActiveTab(next);
         setSelectedShowId(null);
         setSelectedMovieId(null);
         return;
       }
 
-      if (e.ctrlKey && (e.key === "1" || e.key === "2")) {
+      if (e.ctrlKey && (e.key === "1" || e.key === "2" || e.key === "3")) {
         e.preventDefault();
-        if (e.key === "1") setActiveTab("movies");
-        if (e.key === "2") setActiveTab("tv");
+        if (e.key === "1") setActiveTab("home");
+        if (e.key === "2") setActiveTab("movies");
+        if (e.key === "3") setActiveTab("tv");
         setSelectedShowId(null);
         setSelectedMovieId(null);
         return;
@@ -574,48 +773,6 @@ export function FileBrowser({
         return;
       }
 
-      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
-        const cards = Array.from(document.querySelectorAll(".navigable-card")) as HTMLElement[];
-        if (cards.length > 0) {
-          e.preventDefault();
-          const active = document.activeElement as HTMLElement;
-          const activeIndex = cards.indexOf(active);
-
-          if (activeIndex === -1) {
-            const first =
-              cards.find((card) => card.getBoundingClientRect().top >= 0) ?? cards[0];
-            first.focus();
-            first.scrollIntoView({ behavior: "smooth", block: "center" });
-            return;
-          }
-
-          let nextIndex = activeIndex;
-          if (e.key === "ArrowLeft") {
-            nextIndex = activeIndex > 0 ? activeIndex - 1 : activeIndex;
-          } else if (e.key === "ArrowRight") {
-            nextIndex = activeIndex < cards.length - 1 ? activeIndex + 1 : activeIndex;
-          } else {
-            const firstTop = cards[0].offsetTop;
-            let cols = 0;
-            for (let i = 0; i < cards.length; i++) {
-              if (cards[i].offsetTop === firstTop) cols++;
-              else break;
-            }
-            if (e.key === "ArrowUp") {
-              nextIndex = activeIndex - cols >= 0 ? activeIndex - cols : activeIndex;
-            } else {
-              nextIndex = activeIndex + cols < cards.length ? activeIndex + cols : activeIndex;
-            }
-          }
-
-          if (nextIndex !== activeIndex) {
-            cards[nextIndex].focus();
-            cards[nextIndex].scrollIntoView({ behavior: "smooth", block: "center" });
-          }
-          return;
-        }
-      }
-
       if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const searchInput = document.getElementById("global-search-input") as HTMLInputElement;
         searchInput?.focus();
@@ -627,7 +784,7 @@ export function FileBrowser({
   }, [selectedShowId, selectedMovieId, setActiveTab, setSelectedShowId, setSearchQuery]);
 
   useEffect(() => {
-    if (!dynamicBannerColors || !showBanner || !activeBannerItem) {
+    if (!dynamicBannerColors || !hasBannerToShow || !activeBannerItem) {
       document.documentElement.classList.remove("dynamic-banner-theme");
       applyThemeColors(getStoredCustomThemeColors());
       return;
@@ -667,7 +824,7 @@ export function FileBrowser({
       if (idleId !== null) window.cancelIdleCallback(idleId);
       if (timerId !== null) window.clearTimeout(timerId);
     };
-  }, [dynamicBannerColors, showBanner, activeBannerItem]);
+  }, [dynamicBannerColors, hasBannerToShow, activeBannerItem]);
 
   useEffect(() => {
     return () => {
@@ -676,25 +833,96 @@ export function FileBrowser({
     };
   }, []);
 
+  const movieMap = useMemo(
+    () => new Map(movies.map((m) => [m.media_id, m])),
+    [movies]
+  );
+
+  const heroBannerItems = useMemo(
+    () => featuredItemsToBannerItems(featuredBanners, movieMap),
+    [featuredBanners, movieMap]
+  );
+
+  const movieCards = useMemo<HomePosterItem[]>(
+    () =>
+      movies.map((m) => ({
+        key: `movie:${m.media_id}`,
+        kind: "movie",
+        mediaId: m.media_id,
+        title: m.title,
+        year: m.year,
+        posterUrl: m.poster_url,
+        runtimeMinutes: m.runtime_minutes,
+        createdAt: m.created_at,
+        percent: m.percent,
+        completed: m.completed,
+      })),
+    [movies]
+  );
+
+  const showCards = useMemo<HomePosterItem[]>(
+    () =>
+      tvShows.map((s) => ({
+        key: `tv:${s.media_id}`,
+        kind: "tv",
+        mediaId: s.media_id,
+        title: s.show_title,
+        year: s.start_year,
+        posterUrl: s.poster_url,
+        runtimeMinutes: s.runtime_minutes,
+        createdAt: s.created_at,
+      })),
+    [tvShows]
+  );
+
+  const recentlyAdded = useMemo(() => {
+    return [...movieCards, ...showCards]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, HOME_SHELF_LIMIT);
+  }, [movieCards, showCards]);
+
+  const moviePreview = useMemo(
+    () => movieCards.slice(0, HOME_SHELF_LIMIT),
+    [movieCards]
+  );
+
+  const showPreview = useMemo(
+    () => showCards.slice(0, HOME_SHELF_LIMIT),
+    [showCards]
+  );
+
+  const normalizedHomeSearch = deferredHomeSearch.trim().toLowerCase();
+  const homeSearchMatches = useMemo(() => {
+    if (!normalizedHomeSearch) return [];
+    return [...movieCards, ...showCards].filter((item) =>
+      item.title.toLowerCase().includes(normalizedHomeSearch)
+    );
+  }, [movieCards, showCards, normalizedHomeSearch]);
+
+  const selectedShow = useMemo(
+    () =>
+      selectedShowId != null
+        ? (tvShows.find((s) => s.media_id === selectedShowId) ?? null)
+        : null,
+    [tvShows, selectedShowId]
+  );
+
   const isMoviesLoading =
     !isInitialized || !loadedTabs.movies || (isLoading && movies.length === 0);
   const isTvLoading =
     !isInitialized || !loadedTabs.tv || (isLoading && tvShows.length === 0);
-  const activeBannerLoading =
-    activeTab === "movies" ? isMoviesLoading : isTvLoading;
-  const activeBannerItems = bannerByTab[activeTab];
+  const isHomeLoading = isMoviesLoading || isTvLoading;
 
   return (
     <div
-      className="flex-1 overflow-y-auto scroll-pt-20 pb-6"
+      className="flex-1 overflow-y-auto scroll-pt-20 pb-8"
       ref={scrollRef}
       onScroll={handleScroll}
     >
-      {showBanner && (
+      {activeTab === "home" && !hasSearchQuery && (
         <HeroBanner
-          key={activeTab}
-          items={activeBannerItems}
-          isLoading={activeBannerLoading}
+          items={heroBannerItems}
+          isLoading={!isInitialized || isBannersLoading}
           paused={selectedMovieId != null || selectedShowId != null}
           preloadColors={dynamicBannerColors}
           onActiveItemChange={handleActiveBannerChange}
@@ -704,26 +932,144 @@ export function FileBrowser({
 
       <div
         ref={contentStartRef}
-        className={showBanner ? "px-4 md:px-6 pt-5" : "px-4 md:px-6 pt-[84px]"}
+        className={
+          hasBannerToShow
+            ? "px-4 md:px-6 pt-5"
+            : activeTab === "movies" || activeTab === "tv"
+              ? "px-4 md:px-6 pt-[72px] sm:pt-[64px]"
+              : "px-4 md:px-6 pt-[84px]"
+        }
       >
-        <div className="mb-4 empty:hidden">
-          <ContinueWatchingRow playerProtocol={playerProtocol} />
-        </div>
+        {activeTab === "home" ? (
+          normalizedHomeSearch ? (
+            homeSearchMatches.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+                <Film size={48} className="text-muted-foreground/30 mb-2" />
+                <p className="text-lg font-medium">No matches found</p>
+                <p className="text-sm">Try adjusting your search.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+                {homeSearchMatches.map((item) => (
+                  <HomeShelfCard
+                    key={item.key}
+                    item={item}
+                    showKindBadge
+                    onClick={() => {
+                      if (item.kind === "movie") setSelectedMovieId(item.mediaId);
+                      else setSelectedShowId(item.mediaId);
+                    }}
+                  />
+                ))}
+              </div>
+            )
+          ) : isHomeLoading ? (
+            <div className="space-y-6">
+              <div className="empty:hidden">
+                <ContinueWatchingRow userId={userId} playerProtocol={playerProtocol} />
+              </div>
+              <LibraryGridSkeleton />
+            </div>
+            ) : (
+              <div className="space-y-8">
+                <div className="empty:hidden">
+                  <ContinueWatchingRow userId={userId} playerProtocol={playerProtocol} />
+                </div>
 
-        <ActiveLibraryGrid
-          activeTab={activeTab}
-          movies={movies}
-          tvShows={tvShows}
-          isMoviesLoading={isMoviesLoading}
-          isTvLoading={isTvLoading}
-          playerProtocol={playerProtocol}
-          scrollRef={scrollRef}
-          selectedMovieId={selectedMovieId}
-          selectedShowId={selectedShowId}
-          onSelectMovie={handleSelectMovie}
-          onSelectShow={handleSelectShow}
-        />
+                {recentlyAdded.length > 0 && (
+                  <HomeShelf title="Recently Added">
+                    {recentlyAdded.map((item) => (
+                      <HomeShelfCard
+                        key={item.key}
+                        item={item}
+                        showKindBadge
+                        onClick={() => {
+                          if (item.kind === "movie") setSelectedMovieId(item.mediaId);
+                          else setSelectedShowId(item.mediaId);
+                        }}
+                      />
+                    ))}
+                  </HomeShelf>
+                )}
+
+                {moviePreview.length > 0 && (
+                  <HomeShelf
+                    title="Movies"
+                    actionLabel="See all"
+                    onAction={() => setActiveTab("movies")}
+                    seeAllLabel="See all movies"
+                    onSeeAll={() => setActiveTab("movies")}
+                  >
+                    {moviePreview.map((item) => (
+                      <HomeShelfCard
+                        key={item.key}
+                        item={item}
+                        onClick={() => setSelectedMovieId(item.mediaId)}
+                      />
+                    ))}
+                  </HomeShelf>
+                )}
+
+                {showPreview.length > 0 && (
+                  <HomeShelf
+                    title="Series"
+                    actionLabel="See all"
+                    onAction={() => setActiveTab("tv")}
+                    seeAllLabel="See all series"
+                    onSeeAll={() => setActiveTab("tv")}
+                  >
+                    {showPreview.map((item) => (
+                      <HomeShelfCard
+                        key={item.key}
+                        item={item}
+                        onClick={() => setSelectedShowId(item.mediaId)}
+                      />
+                    ))}
+                  </HomeShelf>
+                )}
+              </div>
+            )
+          ) : (
+            <ActiveLibraryGrid
+              activeTab={activeTab}
+              movies={movies}
+              tvShows={tvShows}
+              isMoviesLoading={isMoviesLoading}
+              isTvLoading={isTvLoading}
+              movieGenre={movieGenre}
+              tvGenre={tvGenre}
+              onSelectMovieGenre={handleSelectMovieGenre}
+              onSelectTvGenre={handleSelectTvGenre}
+              playerProtocol={playerProtocol}
+              scrollRef={scrollRef}
+              selectedMovieId={selectedMovieId}
+              selectedShowId={selectedShowId}
+              onSelectMovie={handleSelectMovie}
+              onSelectShow={handleSelectShow}
+            />
+          )}
       </div>
+
+      {activeTab === "home" && (
+        <>
+          <MoviesGrid
+            movies={movies}
+            isLoading={false}
+            searchQuery=""
+            playerProtocol={playerProtocol}
+            selectedMovieId={selectedMovieId}
+            onSelectMovie={handleSelectMovie}
+            hideGrid
+          />
+          {showSheetLoaded && (
+            <TvShowSheet
+              show={selectedShow}
+              playerProtocol={playerProtocol}
+              onClose={() => setSelectedShowId(null)}
+            />
+          )}
+        </>
+      )}
     </div>
   );
 }

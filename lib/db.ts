@@ -25,6 +25,7 @@ import { formatBytes } from "./utils";
 import { getComponentLogger } from "./logger";
 import type {
   ContinueWatchingItem,
+  FeaturedBannerItem,
   MediaFileVersion,
   MovieGroup,
   TvEpisodeGroup,
@@ -440,7 +441,11 @@ export async function getLibraryVersionSignature(userId: number): Promise<string
       (
         SELECT COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE is_hidden)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
         FROM tv_episodes
-      ) AS episodes_sig
+      ) AS episodes_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
+        FROM featured_banners
+      ) AS banners_sig
   `);
 
   const row = result.rows[0] as Record<string, string | null> | undefined;
@@ -451,6 +456,7 @@ export async function getLibraryVersionSignature(userId: number): Promise<string
     row.media_sig,
     row.files_sig,
     row.episodes_sig,
+    row.banners_sig,
   ].join("|");
 }
 
@@ -474,7 +480,11 @@ export async function getTvLibraryVersionSignature(): Promise<string> {
       (
         SELECT COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE is_hidden)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
         FROM tv_episodes
-      ) AS episodes_sig
+      ) AS episodes_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
+        FROM featured_banners
+      ) AS banners_sig
   `);
 
   const row = result.rows[0] as Record<string, string | null> | undefined;
@@ -484,7 +494,137 @@ export async function getTvLibraryVersionSignature(): Promise<string> {
     row.media_sig,
     row.files_sig,
     row.episodes_sig,
+    row.banners_sig,
   ].join("|");
+}
+
+export async function getBannersVersionSignature(): Promise<string> {
+  const db = getDb();
+  const result = await db.execute(sql`
+    SELECT
+      COALESCE((
+        SELECT string_agg(id::text, '|' ORDER BY id)
+        FROM admin_torbox_accounts
+        WHERE is_active = true
+      ), 'no_accounts') AS accounts_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
+        FROM featured_banners
+      ) AS banners_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COALESCE(MAX(updated_at)::text, 'none') || ':' || COUNT(*) FILTER (WHERE is_hidden)::text
+        FROM media
+      ) AS media_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE is_hidden)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
+        FROM admin_torbox_files
+      ) AS files_sig
+  `);
+  const row = result.rows[0] as Record<string, string | null> | undefined;
+  if (!row) return "empty";
+  return [row.accounts_sig, row.banners_sig, row.media_sig, row.files_sig].join("|");
+}
+
+export async function getContinueWatchingVersionSignature(
+  userId: number
+): Promise<string> {
+  const db = getDb();
+  const result = await db.execute(sql`
+    SELECT
+      COALESCE((
+        SELECT string_agg(id::text, '|' ORDER BY id)
+        FROM admin_torbox_accounts
+        WHERE is_active = true
+      ), 'no_accounts') AS accounts_sig,
+      (
+        SELECT COUNT(*)::text
+          || ':' || COALESCE(MAX(last_updated)::text, 'none')
+          || ':' || COUNT(*) FILTER (WHERE completed)::text
+          || ':' || COUNT(*) FILTER (WHERE hidden)::text
+          || ':' || COALESCE(SUM(position_seconds)::bigint::text, '0')
+        FROM user_watch_progress
+        WHERE user_id = ${userId}
+      ) AS progress_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COALESCE(MAX(updated_at)::text, 'none') || ':' || COUNT(*) FILTER (WHERE is_hidden)::text
+        FROM media
+      ) AS media_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE is_hidden)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
+        FROM admin_torbox_files
+      ) AS files_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE is_hidden)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
+        FROM tv_episodes
+      ) AS episodes_sig
+  `);
+  const row = result.rows[0] as Record<string, string | null> | undefined;
+  if (!row) return "empty";
+  return [
+    row.accounts_sig,
+    row.progress_sig,
+    row.media_sig,
+    row.files_sig,
+    row.episodes_sig,
+  ].join("|");
+}
+
+export async function getFeaturedBannersForUser(): Promise<FeaturedBannerItem[]> {
+  const db = getDb();
+  try {
+    const result = await db.execute(sql`
+      SELECT
+        fb.position,
+        m.id AS media_id,
+        m.tmdb_id,
+        m.media_type,
+        m.title,
+        m.year,
+        m.poster_url,
+        fb.backdrop_url,
+        m.overview,
+        m.genres,
+        m.runtime_minutes
+      FROM featured_banners fb
+      JOIN media m ON m.id = fb.media_id
+      WHERE m.is_hidden = false
+        AND EXISTS (
+          SELECT 1
+          FROM admin_torbox_files f
+          JOIN admin_torbox_torrents t ON f.torrent_id = t.id
+          JOIN admin_torbox_accounts a ON t.torbox_account_id = a.id
+          LEFT JOIN tv_episodes e
+            ON f.media_type = 'tv'
+           AND e.media_id = m.id
+           AND e.season_number = f.season_number
+           AND e.episode_number = f.episode_number
+          WHERE f.media_id = m.id
+            AND f.media_type = m.media_type
+            AND f.is_hidden = false
+            AND a.is_active = true
+            AND (f.media_type <> 'tv' OR e.is_hidden IS NULL OR e.is_hidden = false)
+        )
+      ORDER BY fb.position ASC
+    `);
+
+    return (result.rows as Array<Record<string, unknown>>).map((row) => ({
+      position: Number(row.position),
+      media_id: Number(row.media_id),
+      tmdb_id: Number(row.tmdb_id),
+      media_type: row.media_type === "tv" ? "tv" : "movie",
+      title: String(row.title),
+      year: (row.year as string | null) ?? null,
+      poster_url: (row.poster_url as string | null) ?? null,
+      backdrop_url: String(row.backdrop_url),
+      overview: (row.overview as string | null) ?? null,
+      genres: Array.isArray(row.genres) ? (row.genres as string[]) : null,
+      runtime_minutes:
+        row.runtime_minutes != null ? Number(row.runtime_minutes) : null,
+    }));
+  } catch (e) {
+    dbLog.error({ err: e }, "Failed to fetch featured banners");
+    throw e;
+  }
 }
 
 export async function getMoviesForUser(userId: number): Promise<MovieGroup[]> {
@@ -504,6 +644,9 @@ export async function getMoviesForUser(userId: number): Promise<MovieGroup[]> {
         posterUrl: media.posterUrl,
         backdropUrl: media.backdropUrl,
         overview: media.overview,
+        genres: media.genres,
+        runtimeMinutes: media.runtimeMinutes,
+        createdAt: media.createdAt,
         positionSeconds: userWatchProgress.positionSeconds,
         durationSeconds: userWatchProgress.durationSeconds,
         completed: userWatchProgress.completed,
@@ -559,6 +702,9 @@ export async function getMoviesForUser(userId: number): Promise<MovieGroup[]> {
           poster_url: row.posterUrl,
           backdrop_url: row.backdropUrl,
           overview: row.overview,
+          genres: row.genres ?? null,
+          runtime_minutes: row.runtimeMinutes ?? null,
+          created_at: row.createdAt.toISOString(),
           percent,
           completed,
           versions: [version],
@@ -592,6 +738,9 @@ export async function getTvShowsForUser(): Promise<TvShowItem[]> {
         m.poster_url,
         m.backdrop_url,
         m.overview,
+        m.genres,
+        m.runtime_minutes,
+        m.created_at,
         COUNT(DISTINCT COALESCE(f.season_number, 1))::int AS season_count,
         COUNT(DISTINCT (COALESCE(f.season_number, 1)::text || ':' || COALESCE(f.episode_number::text, f.id::text)))::int AS episode_count,
         COALESCE(m.year, MIN(f.parsed_year)) AS start_year
@@ -609,11 +758,28 @@ export async function getTvShowsForUser(): Promise<TvShowItem[]> {
         AND f.media_type = 'tv'
         AND f.is_hidden = false
         AND (e.is_hidden IS NULL OR e.is_hidden = false)
-      GROUP BY m.id, m.tmdb_id, m.title, m.year, m.poster_url, m.backdrop_url, m.overview
+      GROUP BY m.id, m.tmdb_id, m.title, m.year, m.poster_url, m.backdrop_url, m.overview, m.genres, m.runtime_minutes, m.created_at
       ORDER BY m.title ASC
     `);
 
-    return (result.rows as unknown as TvShowItem[]) || [];
+    return (result.rows as Array<Record<string, unknown>>).map((row) => ({
+      media_id: Number(row.media_id),
+      tmdb_id: Number(row.tmdb_id),
+      show_title: String(row.show_title),
+      poster_url: (row.poster_url as string | null) ?? null,
+      backdrop_url: (row.backdrop_url as string | null) ?? null,
+      overview: (row.overview as string | null) ?? null,
+      genres: Array.isArray(row.genres) ? (row.genres as string[]) : null,
+      runtime_minutes:
+        row.runtime_minutes != null ? Number(row.runtime_minutes) : null,
+      created_at:
+        row.created_at instanceof Date
+          ? row.created_at.toISOString()
+          : String(row.created_at),
+      season_count: Number(row.season_count ?? 0),
+      episode_count: Number(row.episode_count ?? 0),
+      start_year: (row.start_year as string | null) ?? null,
+    }));
   } catch (e) {
     dbLog.error({ err: e }, "Failed to fetch curated TV shows");
     throw e;

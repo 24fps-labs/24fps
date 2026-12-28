@@ -38,6 +38,11 @@ import {
   removeSearchHistoryItem,
 } from "@/lib/search-history";
 import { clearPersistedUserData, useFileStore, type LibraryTab } from "@/lib/store";
+import {
+  isTypingTarget,
+  moveFocusSpatially,
+  type ArrowDirection,
+} from "@/lib/spatial-nav";
 import { cn } from "@/lib/utils";
 
 interface TopNavbarProps {
@@ -265,11 +270,20 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
   };
 
   const handleBrandClick = () => {
+    setActiveTab("home");
     setSelectedShowId(null);
     setSearchQuery("");
     setTypedQuery("");
     setActiveHistoryIndex(-1);
     if (isHome) {
+      if (window.location.search) {
+        const params = new URLSearchParams(window.location.search);
+        if (params.has("showId") || params.has("tab")) {
+          params.set("tab", "home");
+          params.delete("showId");
+          window.history.replaceState(null, "", `/?${params.toString()}`);
+        }
+      }
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
@@ -453,6 +467,89 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
     }
   };
 
+  useEffect(() => {
+    const handleArrowKeyDown = (e: globalThis.KeyboardEvent) => {
+      if (
+        e.key !== "ArrowUp" &&
+        e.key !== "ArrowDown" &&
+        e.key !== "ArrowLeft" &&
+        e.key !== "ArrowRight"
+      ) {
+        return;
+      }
+      if (e.defaultPrevented) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+
+      const active = document.activeElement;
+      if (isTypingTarget(active) || isTypingTarget(e.target)) {
+        return;
+      }
+
+      if (
+        document.querySelector(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-radix-popper-content-wrapper]'
+        )
+      ) {
+        return;
+      }
+
+      const direction = e.key as ArrowDirection;
+      const header = headerRef.current;
+      const main = document.querySelector<HTMLElement>("main");
+
+      if (active instanceof HTMLElement && header?.contains(active)) {
+        const rect = active.getBoundingClientRect();
+        const activeX = rect.left + rect.width / 2;
+        if (direction === "ArrowLeft" || direction === "ArrowRight") {
+          const moved = moveFocusSpatially(header, direction, {
+            excludeInputs: true,
+            initialFocus: "viewport-first",
+            skipInvisible: true,
+          });
+          if (moved) e.preventDefault();
+          return;
+        }
+        if (direction === "ArrowDown" && main) {
+          const moved = moveFocusSpatially(main, direction, {
+            excludeInputs: true,
+            initialFocus: "viewport-first",
+            preferredX: activeX,
+            skipInvisible: true,
+          });
+          if (moved) e.preventDefault();
+        }
+        return;
+      }
+
+      if (!main) return;
+      const moved = moveFocusSpatially(main, direction, {
+        excludeInputs: true,
+        initialFocus: "viewport-first",
+        skipInvisible: true,
+      });
+      if (moved) {
+        e.preventDefault();
+        return;
+      }
+
+      if (direction === "ArrowUp" && header) {
+        const rect =
+          active instanceof HTMLElement ? active.getBoundingClientRect() : null;
+        const activeX = rect ? rect.left + rect.width / 2 : undefined;
+        const jumped = moveFocusSpatially(header, "ArrowUp", {
+          excludeInputs: true,
+          initialFocus: "viewport-first",
+          preferredX: activeX,
+          skipInvisible: true,
+        });
+        if (jumped) e.preventDefault();
+      }
+    };
+
+    window.addEventListener("keydown", handleArrowKeyDown);
+    return () => window.removeEventListener("keydown", handleArrowKeyDown);
+  }, []);
+
   const tabButtonClasses = (tab: LibraryTab) =>
     cn(
       "relative isolate inline-flex items-center gap-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -547,12 +644,19 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
           >
             <Link
               href="/"
-              onClick={handleBrandClick}
+              onClick={(e) => {
+                if (isHome) e.preventDefault();
+                handleBrandClick();
+              }}
               aria-label="24fps home"
+              aria-current={isHome && displayedTab === "home" ? "page" : undefined}
               tabIndex={hideNavForMobileSearch ? -1 : 0}
               className={cn(
-                "inline-flex shrink-0 items-center justify-center rounded-lg opacity-90 transition-[opacity,background-color] hover:bg-background/40 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                compactHeight ? "h-7 px-1.5" : "h-[30px] px-1 sm:px-2"
+                "relative inline-flex shrink-0 items-center justify-center rounded-lg transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                compactHeight ? "h-7 px-1.5" : "h-[30px] px-1.5 sm:px-2",
+                isHome && displayedTab === "home"
+                  ? "bg-primary/15 opacity-100 ring-1 ring-primary/40"
+                  : "opacity-75 hover:bg-background/40 hover:opacity-100"
               )}
             >
               <Image
@@ -751,9 +855,11 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
                     autoComplete="off"
                     placeholder={
                       isHome
-                        ? displayedTab === "movies"
-                          ? "Search movies..."
-                          : "Search shows..."
+                        ? displayedTab === "home"
+                          ? "Search library..."
+                          : displayedTab === "movies"
+                            ? "Search movies..."
+                            : "Search shows..."
                         : "Search library..."
                     }
                     value={searchQuery}

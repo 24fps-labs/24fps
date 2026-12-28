@@ -9,12 +9,12 @@ import {
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { ChevronLeft, ChevronRight, Film, Play, Tv } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clock, Film, Play, Tv } from "lucide-react";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { useResolvedBackdrop } from "@/components/media-detail-drawer";
 import { HeroBannerSkeleton } from "@/components/skeletons";
 import { extractBannerThemeColors } from "@/lib/banner-color";
-import { cn, tmdbBackdropSrcSet, tmdbPosterSrcSet, tmdbSizedUrl } from "@/lib/utils";
+import { cn, tmdbPosterSrcSet, tmdbSizedUrl } from "@/lib/utils";
 import type { MovieGroup, TvShowItem } from "@/lib/types";
 
 export interface BannerItem {
@@ -27,8 +27,19 @@ export interface BannerItem {
   posterUrl: string | null;
   backdropUrl: string | null;
   overview: string | null;
+  genres?: string[] | null;
+  runtimeMinutes?: number | null;
   percent?: number;
   completed?: boolean;
+}
+
+function formatRuntime(minutes: number | null | undefined): string | null {
+  if (!minutes || minutes <= 0) return null;
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m}m`;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
 }
 
 const AUTO_ADVANCE_MS = 4500;
@@ -115,7 +126,12 @@ export function tvShowsToBannerItems(shows: TvShowItem[]): BannerItem[] {
 }
 
 function toBannerBackdropUrl(raw: string): string {
-  return tmdbSizedUrl(raw, "w1280");
+  return tmdbSizedUrl(raw, "original");
+}
+
+function heroBackdropSrcSet(raw: string): string | undefined {
+  if (!raw.includes("image.tmdb.org/t/p/")) return undefined;
+  return `${tmdbSizedUrl(raw, "w780")} 780w, ${tmdbSizedUrl(raw, "w1280")} 1280w, ${tmdbSizedUrl(raw, "original")} 1920w`;
 }
 
 function BannerSlideBackdrop({
@@ -132,7 +148,7 @@ function BannerSlideBackdrop({
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={toBannerBackdropUrl(backdropUrl)}
-        srcSet={tmdbBackdropSrcSet(backdropUrl)}
+        srcSet={heroBackdropSrcSet(backdropUrl)}
         sizes="100vw"
         alt=""
         decoding="async"
@@ -234,7 +250,7 @@ export const HeroBanner = memo(function HeroBanner({
     if (!nextItem) return;
     if (nextItem.backdropUrl) {
       const targetSize =
-        typeof window !== "undefined" && window.innerWidth < 768 ? "w780" : "w1280";
+        typeof window !== "undefined" && window.innerWidth < 768 ? "w780" : "original";
       const img = new window.Image();
       img.decoding = "async";
       img.src = tmdbSizedUrl(nextItem.backdropUrl, targetSize);
@@ -336,7 +352,7 @@ export const HeroBanner = memo(function HeroBanner({
   }
 
   if (!current) {
-    return <div className="h-[84px]" aria-hidden="true" />;
+    return null;
   }
 
   return (
@@ -447,6 +463,23 @@ export const HeroBanner = memo(function HeroBanner({
                       <span className="tabular-nums">{current.year}</span>
                     </>
                   )}
+                  {formatRuntime(current.runtimeMinutes) && (
+                    <>
+                      <span aria-hidden="true" className="h-3 w-px bg-white/30" />
+                      <span className="inline-flex items-center gap-1 tabular-nums">
+                        <Clock size={11} />
+                        {formatRuntime(current.runtimeMinutes)}
+                      </span>
+                    </>
+                  )}
+                  {current.genres && current.genres.length > 0 && (
+                    <>
+                      <span aria-hidden="true" className="h-3 w-px bg-white/30" />
+                      <span className="truncate max-w-[200px]">
+                        {current.genres.slice(0, 2).join(" · ")}
+                      </span>
+                    </>
+                  )}
                   {!current.completed && current.percent && current.percent > 0 ? (
                     <span className="inline-flex items-center rounded-md bg-primary/25 px-1.5 py-0.5 text-[10px] font-semibold text-white border border-primary/30 tabular-nums">
                       {Math.round(current.percent)}%
@@ -454,7 +487,7 @@ export const HeroBanner = memo(function HeroBanner({
                   ) : null}
                 </div>
 
-                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold tracking-tight text-white leading-[1.08] drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] line-clamp-2">
+                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold tracking-tight text-white leading-[1.18] pb-1 -mb-1 drop-shadow-[0_4px_18px_rgba(0,0,0,0.65)] line-clamp-2">
                   {current.title}
                 </h1>
 

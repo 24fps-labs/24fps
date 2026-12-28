@@ -3,6 +3,20 @@ export type ArrowDirection = "ArrowUp" | "ArrowDown" | "ArrowLeft" | "ArrowRight
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+const NON_INPUT_FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])';
+
+export interface MoveFocusOptions {
+  /** Skip text inputs/selects/textareas so arrow keys don't get trapped inside fields. */
+  excludeInputs?: boolean;
+  initialFocus?: "preferred" | "viewport-first";
+  preferredSelector?: string;
+  /** Prefer candidates closest horizontally to this X coordinate when entering a container. */
+  preferredX?: number;
+  /** Skip visually hidden (opacity: 0) elements unless already focused. */
+  skipInvisible?: boolean;
+}
+
 export function isTypingTarget(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   if (!el) return false;
@@ -15,29 +29,84 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
-export function getFocusableElements(container: HTMLElement): HTMLElement[] {
-  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+export function getFocusableElements(
+  container: HTMLElement,
+  options?: Pick<MoveFocusOptions, "excludeInputs" | "skipInvisible">
+): HTMLElement[] {
+  const active = document.activeElement;
+  const selector = options?.excludeInputs
+    ? NON_INPUT_FOCUSABLE_SELECTOR
+    : FOCUSABLE_SELECTOR;
+  return Array.from(container.querySelectorAll<HTMLElement>(selector)).filter(
     (el) => {
-      if (el.getAttribute("aria-hidden") === "true") return false;
+      if (options?.excludeInputs && isTypingTarget(el)) return false;
+      if (el.getAttribute("aria-hidden") === "true" || el.closest('[aria-hidden="true"]')) {
+        return false;
+      }
+      if (el.closest("[inert]")) return false;
       const rect = el.getBoundingClientRect();
-      return rect.width > 0 && rect.height > 0;
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      const style = window.getComputedStyle(el);
+      if (style.visibility === "hidden" || style.display === "none") return false;
+      if (options?.skipInvisible && el !== active && Number.parseFloat(style.opacity) === 0) {
+        return false;
+      }
+      return true;
     }
   );
 }
 
+function pickInitialTarget(
+  container: HTMLElement,
+  candidates: HTMLElement[],
+  options?: MoveFocusOptions
+): HTMLElement {
+  const mode = options?.initialFocus ?? "preferred";
+  if (mode === "viewport-first") {
+    const vh = window.innerHeight || document.documentElement.clientHeight;
+    const vw = window.innerWidth || document.documentElement.clientWidth;
+    const visible = candidates.filter((el) => {
+      const rect = el.getBoundingClientRect();
+      return rect.bottom > 0 && rect.top < vh && rect.right > 0 && rect.left < vw;
+    });
+    const pool = visible.length > 0 ? visible : candidates;
+
+    if (options?.preferredX !== undefined && pool.length > 1) {
+      const topMost = Math.min(...pool.map((el) => el.getBoundingClientRect().top));
+      const topBand = pool.filter((el) => el.getBoundingClientRect().top - topMost <= 64);
+      let best = topBand[0];
+      let bestDist = Infinity;
+      for (const el of topBand) {
+        const rect = el.getBoundingClientRect();
+        const dist = Math.abs(rect.left + rect.width / 2 - options.preferredX);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = el;
+        }
+      }
+      return best;
+    }
+
+    return pool[0];
+  }
+
+  const preferredSelector =
+    options?.preferredSelector ?? '[data-action="stream"]:not([disabled])';
+  const preferred = container.querySelector<HTMLElement>(preferredSelector);
+  return preferred && candidates.includes(preferred) ? preferred : candidates[0];
+}
+
 export function moveFocusSpatially(
   container: HTMLElement,
-  direction: ArrowDirection
+  direction: ArrowDirection,
+  options?: MoveFocusOptions
 ): HTMLElement | null {
-  const candidates = getFocusableElements(container);
+  const candidates = getFocusableElements(container, options);
   if (candidates.length === 0) return null;
 
   const active = document.activeElement as HTMLElement | null;
   if (!active || !container.contains(active) || !candidates.includes(active)) {
-    const preferred = container.querySelector<HTMLElement>(
-      '[data-action="stream"]:not([disabled])'
-    );
-    const target = preferred ?? candidates[0];
+    const target = pickInitialTarget(container, candidates, options);
     target.focus({ preventScroll: true });
     target.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "nearest" });
     return target;
@@ -79,14 +148,21 @@ export function moveFocusSpatially(
       }
     } else if (direction === "ArrowDown") {
       if (dy <= 4) continue;
-      const score = dy + Math.abs(dx) * 0.65;
-      if (!bestFallback || score < bestFallback.score) {
+      const overlapX = Math.min(from.right, rect.right) - Math.max(from.left, rect.left);
+      const score = overlapX > 0 ? dy + Math.abs(dx) * 0.25 : dy + Math.abs(dx) * 1.5;
+      if (overlapX > 0) {
+        if (!bestAligned || score < bestAligned.score) bestAligned = { el, score };
+      } else if (!bestFallback || score < bestFallback.score) {
         bestFallback = { el, score };
       }
     } else if (direction === "ArrowUp") {
       if (dy >= -4) continue;
-      const score = -dy + Math.abs(dx) * 0.65;
-      if (!bestFallback || score < bestFallback.score) {
+      const ady = -dy;
+      const overlapX = Math.min(from.right, rect.right) - Math.max(from.left, rect.left);
+      const score = overlapX > 0 ? ady + Math.abs(dx) * 0.25 : ady + Math.abs(dx) * 1.5;
+      if (overlapX > 0) {
+        if (!bestAligned || score < bestAligned.score) bestAligned = { el, score };
+      } else if (!bestFallback || score < bestFallback.score) {
         bestFallback = { el, score };
       }
     }
