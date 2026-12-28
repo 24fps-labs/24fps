@@ -208,7 +208,7 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
                         className={`absolute top-2 right-2 z-10 h-7 w-7 rounded-full bg-black/70 border border-white/10 text-white flex items-center justify-center transition-opacity hover:bg-primary/80 cursor-pointer disabled:cursor-wait ${
                           busyAction === "complete"
                             ? "opacity-100"
-                            : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                            : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                         }`}
                       >
                         {busyAction === "complete" ? (
@@ -232,7 +232,7 @@ export function ContinueWatchingRow({ playerProtocol }: ContinueWatchingRowProps
                           className={`absolute bottom-2 right-2 z-10 h-6 w-6 rounded-full bg-black/70 border border-white/10 text-white flex items-center justify-center transition-opacity hover:bg-red-500/80 cursor-pointer disabled:cursor-wait ${
                             busyAction === "hide"
                               ? "opacity-100"
-                              : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
+                              : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
                           }`}
                         >
                           {busyAction === "hide" ? (
