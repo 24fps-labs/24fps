@@ -620,6 +620,11 @@ export async function getTvShowsForUser(): Promise<TvShowItem[]> {
   }
 }
 
+function fileDisplayName(filename: string): string {
+  const base = filename.split("/").pop() || filename;
+  return base.replace(/\.[^.]+$/, "");
+}
+
 export async function getTvShowDetailsForUser(
   userId: number,
   showIdentifier: number | string
@@ -634,6 +639,7 @@ export async function getTvShowDetailsForUser(
     const result = await db.execute(sql`
       SELECT
         f.id AS file_id,
+        f.filename,
         f.size,
         f.season_number,
         f.episode_number,
@@ -669,11 +675,12 @@ export async function getTvShowDetailsForUser(
         AND f.is_hidden = false
         AND (e.is_hidden IS NULL OR e.is_hidden = false)
         AND ${filterCond}
-      ORDER BY COALESCE(f.season_number, 1) ASC, COALESCE(f.episode_number, 0) ASC, f.size DESC
+      ORDER BY COALESCE(f.season_number, 1) ASC, f.episode_number ASC NULLS LAST, f.size DESC
     `);
 
     interface RawEpisodeRow {
       file_id: number;
+      filename: string;
       size: number | string;
       season_number: number | null;
       episode_number: number | null;
@@ -711,8 +718,11 @@ export async function getTvShowDetailsForUser(
 
     for (const row of rows) {
       const seasonNumber = row.season_number ?? 1;
-      const episodeNumber = row.episode_number ?? 1;
-      const epKey = `${seasonNumber}:${episodeNumber}:${row.episode_end_number ?? ""}`;
+      const episodeNumber = row.episode_number;
+      const epKey =
+        episodeNumber == null
+          ? `file:${row.file_id}`
+          : `${seasonNumber}:${episodeNumber}:${row.episode_end_number ?? ""}`;
       const size = Number(row.size) || 0;
       const percent = computePercent(row.position_seconds ?? 0, row.duration_seconds ?? null);
       const completed = !!row.completed;
@@ -740,7 +750,11 @@ export async function getTvShowDetailsForUser(
           season_number: seasonNumber,
           episode_number: episodeNumber,
           episode_end_number: row.episode_end_number,
-          episode_title: row.episode_title || `Episode ${episodeNumber}`,
+          episode_title:
+            row.episode_title ||
+            (episodeNumber == null
+              ? fileDisplayName(row.filename)
+              : `Episode ${episodeNumber}`),
           episode_overview: row.episode_overview,
           still_url: row.episode_still_url,
           percent,

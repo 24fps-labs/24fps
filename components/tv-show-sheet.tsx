@@ -49,14 +49,15 @@ interface TvShowSheetProps {
 }
 
 function formatEpCode(ep: Pick<TvEpisodeGroup, "season_number" | "episode_number">): string {
-  return `S${String(ep.season_number).padStart(2, "0")}E${String(
-    ep.episode_number
-  ).padStart(2, "0")}`;
+  const season = `S${String(ep.season_number).padStart(2, "0")}`;
+  if (ep.episode_number == null) return season;
+  return `${season}E${String(ep.episode_number).padStart(2, "0")}`;
 }
 
 function formatEpShortCode(
   ep: Pick<TvEpisodeGroup, "episode_number" | "episode_end_number">
-): string {
+): string | null {
+  if (ep.episode_number == null) return null;
   const start = String(ep.episode_number).padStart(2, "0");
   if (ep.episode_end_number && ep.episode_end_number > ep.episode_number) {
     return `E${start}–E${String(ep.episode_end_number).padStart(2, "0")}`;
@@ -65,6 +66,7 @@ function formatEpShortCode(
 }
 
 function episodeKey(ep: TvEpisodeGroup): string {
+  if (ep.episode_number == null) return `file:${ep.versions[0].file_id}`;
   return `${ep.season_number}:${ep.episode_number}:${ep.episode_end_number ?? ""}`;
 }
 
@@ -122,9 +124,11 @@ const EpisodeCard = memo(function EpisodeCard({
           </div>
         )}
 
-        <span className="absolute top-1.5 left-1.5 rounded-md bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white border border-white/10">
-          {shortCode}
-        </span>
+        {shortCode && (
+          <span className="absolute top-1.5 left-1.5 rounded-md bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white border border-white/10">
+            {shortCode}
+          </span>
+        )}
 
         <WatchedProgressBar
           percent={ep.percent ?? null}
