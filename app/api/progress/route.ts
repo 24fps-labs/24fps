@@ -102,9 +102,9 @@ export async function POST(request: Request) {
       );
     }
 
-    const withinLastMinute =
-      duration != null && duration > 0 && position >= duration - 60;
-    const isCompleted = completed || withinLastMinute;
+    const nearEnd =
+      duration != null && duration > 0 && position >= duration - Math.min(60, duration * 0.1);
+    const isCompleted = completed || nearEnd;
 
     await upsertWatchedPosition(
       user.id,

@@ -51,7 +51,7 @@ export interface TvEpisodeVersion {
   release_tags: string | null;
   sizeFormatted: string;
   season_number: number;
-  episode_number: number;
+  episode_number: number | null;
   episode_end_number: number | null;
   percent: number;
   completed: boolean;
@@ -59,7 +59,7 @@ export interface TvEpisodeVersion {
 
 export interface TvEpisodeGroup {
   season_number: number;
-  episode_number: number;
+  episode_number: number | null;
   episode_end_number: number | null;
   episode_title: string;
   episode_overview: string | null;

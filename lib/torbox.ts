@@ -33,10 +33,19 @@ export interface TorBoxCdnResponse {
   data: string;
 }
 
-function createTorBoxError(message: string, status: number): Error & { status: number } {
-  const err = new Error(message) as Error & { status: number };
+type TorBoxError = Error & { status: number; code?: string };
+
+const REJECTED_TOKEN_CODES = ["BAD_TOKEN", "AUTH_ERROR", "NO_AUTH"];
+
+function createTorBoxError(message: string, status: number, code?: string): TorBoxError {
+  const err = new Error(message) as TorBoxError;
   err.status = status;
+  err.code = code;
   return err;
+}
+
+export function isRejectedTokenError(e: unknown): boolean {
+  return e instanceof Error && REJECTED_TOKEN_CODES.includes((e as TorBoxError).code ?? "");
 }
 
 export async function authenticateTorBox(
@@ -197,8 +206,10 @@ export async function requestCdnLink(
       res.status === 429
         ? "TorBox rate limit reached. Please wait a moment."
         : `Failed to request CDN link (${res.status})`;
+    let errorCode: string | undefined;
     try {
       const errJson = await res.json();
+      if (errJson?.error) errorCode = String(errJson.error);
       if (errJson?.error === "DATABASE_ERROR") {
         errorMsg = "Torrent not found or removed on TorBox";
       } else if (errJson?.detail) {
@@ -207,7 +218,7 @@ export async function requestCdnLink(
         errorMsg = String(errJson.error);
       }
     } catch {}
-    throw createTorBoxError(errorMsg, res.status);
+    throw createTorBoxError(errorMsg, res.status, errorCode);
   }
 
   let body: TorBoxCdnResponse;
@@ -220,7 +231,8 @@ export async function requestCdnLink(
   if (!body.success || !body.data) {
     throw createTorBoxError(
       body.error || body.detail || "TorBox API returned no CDN URL",
-      400
+      400,
+      body.error ?? undefined
     );
   }
 

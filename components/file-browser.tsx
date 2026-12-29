@@ -47,12 +47,15 @@ interface ActiveLibraryGridProps {
   tvShows: TvShowItem[];
   isMoviesLoading: boolean;
   isTvLoading: boolean;
+  moviesFailed: boolean;
+  tvFailed: boolean;
   playerProtocol: string;
   scrollRef: RefObject<HTMLDivElement | null>;
   selectedMovieId: number | null;
   selectedShowId: number | null;
   onSelectMovie: (mediaId: number | null) => void;
   onSelectShow: (mediaId: number | null) => void;
+  onFilteredChange: (isFiltered: boolean) => void;
 }
 
 const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
@@ -61,23 +64,37 @@ const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
   tvShows,
   isMoviesLoading,
   isTvLoading,
+  moviesFailed,
+  tvFailed,
   playerProtocol,
   scrollRef,
   selectedMovieId,
   selectedShowId,
   onSelectMovie,
   onSelectShow,
+  onFilteredChange,
 }: ActiveLibraryGridProps) {
   const searchQuery = useFileStore((s) => s.searchQuery);
   const debouncedSearchQuery = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
   const appliedSearchQuery = searchQuery.trim() === "" ? "" : debouncedSearchQuery;
   const deferredSearchQuery = useDeferredValue(appliedSearchQuery);
+  const isSearching = searchQuery.trim() !== "";
+  const isFiltered = deferredSearchQuery !== "";
+
+  useEffect(() => {
+    if (isSearching) scrollRef.current?.scrollTo({ top: 0 });
+  }, [isSearching, activeTab, deferredSearchQuery, scrollRef]);
+
+  useEffect(() => {
+    onFilteredChange(isFiltered);
+  }, [isFiltered, onFilteredChange]);
 
   if (activeTab === "movies") {
     return (
       <MoviesGrid
         movies={movies}
         isLoading={isMoviesLoading}
+        loadFailed={moviesFailed}
         searchQuery={deferredSearchQuery}
         playerProtocol={playerProtocol}
         scrollRef={scrollRef}
@@ -91,6 +108,7 @@ const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
     <TvShowsGrid
       shows={tvShows}
       isLoading={isTvLoading}
+      loadFailed={tvFailed}
       searchQuery={deferredSearchQuery}
       playerProtocol={playerProtocol}
       scrollRef={scrollRef}
@@ -134,6 +152,10 @@ export function FileBrowser({
     movies: false,
     tv: false,
   });
+  const [failedTabs, setFailedTabs] = useState<{ movies: boolean; tv: boolean }>({
+    movies: false,
+    tv: false,
+  });
   const loadedTabsRef = useRef(loadedTabs);
   useEffect(() => {
     loadedTabsRef.current = loadedTabs;
@@ -173,7 +195,9 @@ export function FileBrowser({
     [setSelectedShowId]
   );
 
+  const [isFiltered, setIsFiltered] = useState(false);
   const showBanner = !hasSearchQuery;
+  const showLibrary = showBanner && !isFiltered;
   const showBannerRef = useRef(showBanner);
   useEffect(() => {
     showBannerRef.current = showBanner;
@@ -211,7 +235,7 @@ export function FileBrowser({
 
   useEffect(() => {
     measureNavThreshold();
-    if (!isLoading && scrollRef.current) {
+    if (!isLoading && showLibrary && scrollRef.current) {
       const savedScroll = sessionStorage.getItem(`webdoma_scroll_${activeTab}`);
       if (savedScroll) {
         requestAnimationFrame(() => {
@@ -228,7 +252,7 @@ export function FileBrowser({
     } else if (scrollRef.current) {
       syncNavScrolled(scrollRef.current.scrollTop, true);
     }
-  }, [isLoading, activeTab, showBanner, measureNavThreshold, syncNavScrolled]);
+  }, [isLoading, activeTab, showBanner, showLibrary, measureNavThreshold, syncNavScrolled]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -296,7 +320,7 @@ export function FileBrowser({
       });
     }
 
-    if (!isLoading) {
+    if (!isLoading && showLibrary) {
       if (scrollSaveTimerRef.current !== null) {
         clearTimeout(scrollSaveTimerRef.current);
       }
@@ -305,14 +329,11 @@ export function FileBrowser({
         scrollSaveTimerRef.current = null;
         const node = scrollRef.current;
         if (node && node.scrollHeight > node.clientHeight) {
-          sessionStorage.setItem(
-            `webdoma_scroll_${tab}`,
-            lastScrollTopRef.current.toString()
-          );
+          sessionStorage.setItem(`webdoma_scroll_${tab}`, top.toString());
         }
       }, 250);
     }
-  }, [activeTab, isLoading, syncNavScrolled]);
+  }, [activeTab, isLoading, showLibrary, syncNavScrolled]);
 
   const [movies, setMovies] = useState<MovieGroup[]>([]);
   const [tvShows, setTvShows] = useState<TvShowItem[]>([]);
@@ -443,27 +464,32 @@ export function FileBrowser({
           return;
         }
 
+        if (!res.ok && res.status !== 304) {
+          throw new Error(`Library request failed (${res.status})`);
+        }
+
+        setFailedTabs((prev) => (prev[currentTab] ? { ...prev, [currentTab]: false } : prev));
+
         if (res.status === 304) {
           markTabLoaded(currentTab);
           setIsLoading(false);
           return;
         }
 
-        if (res.ok) {
-          const { data: json } = await safeParseJson(res);
-          if (seq !== loadSeqRef.current || controller.signal.aborted) return;
-          if (json) {
-            const items = currentTab === "tv" ? json.shows || [] : json.items || [];
-            const newEtag = res.headers.get("etag");
+        const { data: json } = await safeParseJson(res);
+        if (seq !== loadSeqRef.current || controller.signal.aborted) return;
+        if (json) {
+          const items = currentTab === "tv" ? json.shows || [] : json.items || [];
+          const newEtag = res.headers.get("etag");
 
-            applyTabItems(currentTab, items);
-            await setCachedData(cacheKey, newEtag, items);
-          }
+          applyTabItems(currentTab, items);
+          await setCachedData(cacheKey, newEtag, items);
         }
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") return;
         if (seq !== loadSeqRef.current) return;
         console.error("Library load error:", e);
+        setFailedTabs((prev) => ({ ...prev, [currentTab]: true }));
         toast.error("Failed to load library content");
       } finally {
         if (seq === loadSeqRef.current) {
@@ -616,6 +642,8 @@ export function FileBrowser({
         }
       }
 
+      if (e.key === " " && activeEl?.closest("button, a")) return;
+
       if (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const searchInput = document.getElementById("global-search-input") as HTMLInputElement;
         searchInput?.focus();
@@ -716,12 +744,15 @@ export function FileBrowser({
           tvShows={tvShows}
           isMoviesLoading={isMoviesLoading}
           isTvLoading={isTvLoading}
+          moviesFailed={failedTabs.movies}
+          tvFailed={failedTabs.tv}
           playerProtocol={playerProtocol}
           scrollRef={scrollRef}
           selectedMovieId={selectedMovieId}
           selectedShowId={selectedShowId}
           onSelectMovie={handleSelectMovie}
           onSelectShow={handleSelectShow}
+          onFilteredChange={setIsFiltered}
         />
       </div>
     </div>
