@@ -249,11 +249,14 @@ export const HeroBanner = memo(function HeroBanner({
     const nextItem = items[(safeIndex + 1) % count];
     if (!nextItem) return;
     if (nextItem.backdropUrl) {
-      const targetSize =
-        typeof window !== "undefined" && window.innerWidth < 768 ? "w780" : "original";
+      const srcSet = heroBackdropSrcSet(nextItem.backdropUrl);
       const img = new window.Image();
       img.decoding = "async";
-      img.src = tmdbSizedUrl(nextItem.backdropUrl, targetSize);
+      if (srcSet) {
+        img.sizes = "100vw";
+        img.srcset = srcSet;
+      }
+      img.src = toBannerBackdropUrl(nextItem.backdropUrl);
     }
     if (preloadColors) {
       const sampleSource = nextItem.backdropUrl || nextItem.posterUrl;
