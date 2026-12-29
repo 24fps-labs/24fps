@@ -373,6 +373,17 @@ export function FileBrowser({
     (isBannersLoading || featuredBanners.length > 0);
   const [isFiltered, setIsFiltered] = useState(false);
   const showLibrary = !hasSearchQuery && !isFiltered;
+  const isMoviesLoading =
+    !isInitialized || !loadedTabs.movies || (isLoading && movies.length === 0);
+  const isTvLoading =
+    !isInitialized || !loadedTabs.tv || (isLoading && tvShows.length === 0);
+  const isHomeLoading = isMoviesLoading || isTvLoading;
+  const isContentLoading =
+    activeTab === "home"
+      ? isHomeLoading
+      : activeTab === "movies"
+        ? isMoviesLoading
+        : isTvLoading;
   const showBannerRef = useRef(hasBannerToShow);
   useEffect(() => {
     showBannerRef.current = hasBannerToShow;
@@ -410,7 +421,7 @@ export function FileBrowser({
 
   useEffect(() => {
     measureNavThreshold();
-    if (!isLoading && showLibrary && scrollRef.current) {
+    if (!isContentLoading && showLibrary && scrollRef.current) {
       const savedScroll = sessionStorage.getItem(`webdoma_scroll_${activeTab}`);
       if (savedScroll) {
         requestAnimationFrame(() => {
@@ -428,14 +439,12 @@ export function FileBrowser({
     } else if (scrollRef.current) {
       syncNavScrolled(scrollRef.current.scrollTop, true);
     }
-  }, [
-    isLoading,
-    activeTab,
-    hasBannerToShow,
-    showLibrary,
-    measureNavThreshold,
-    syncNavScrolled,
-  ]);
+  }, [isContentLoading, activeTab, showLibrary, measureNavThreshold, syncNavScrolled]);
+
+  useEffect(() => {
+    measureNavThreshold();
+    if (scrollRef.current) syncNavScrolled(scrollRef.current.scrollTop, true);
+  }, [hasBannerToShow, measureNavThreshold, syncNavScrolled]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -503,7 +512,7 @@ export function FileBrowser({
       });
     }
 
-    if (!isLoading && showLibrary) {
+    if (!isContentLoading && showLibrary) {
       if (scrollSaveTimerRef.current !== null) {
         clearTimeout(scrollSaveTimerRef.current);
       }
@@ -516,7 +525,7 @@ export function FileBrowser({
         }
       }, 250);
     }
-  }, [activeTab, isLoading, showLibrary, syncNavScrolled]);
+  }, [activeTab, isContentLoading, showLibrary, syncNavScrolled]);
 
   const handleActiveBannerChange = useCallback((item: BannerItem | null) => {
     setActiveBannerItem((prev) => (prev?.key === item?.key ? prev : item));
@@ -952,12 +961,6 @@ export function FileBrowser({
         : null,
     [tvShows, selectedShowId]
   );
-
-  const isMoviesLoading =
-    !isInitialized || !loadedTabs.movies || (isLoading && movies.length === 0);
-  const isTvLoading =
-    !isInitialized || !loadedTabs.tv || (isLoading && tvShows.length === 0);
-  const isHomeLoading = isMoviesLoading || isTvLoading;
 
   return (
     <div
