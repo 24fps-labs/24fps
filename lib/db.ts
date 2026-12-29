@@ -757,7 +757,7 @@ export async function getTvShowsForUser(): Promise<TvShowItem[]> {
         m.overview,
         m.genres,
         m.runtime_minutes,
-        m.created_at,
+        (EXTRACT(EPOCH FROM m.created_at) * 1000)::bigint AS created_at_ms,
         COUNT(DISTINCT COALESCE(f.season_number, 1))::int AS season_count,
         COUNT(DISTINCT (COALESCE(f.season_number, 1)::text || ':' || COALESCE(f.episode_number::text, f.id::text)))::int AS episode_count,
         COALESCE(m.year, MIN(f.parsed_year)) AS start_year
@@ -789,10 +789,7 @@ export async function getTvShowsForUser(): Promise<TvShowItem[]> {
       genres: Array.isArray(row.genres) ? (row.genres as string[]) : null,
       runtime_minutes:
         row.runtime_minutes != null ? Number(row.runtime_minutes) : null,
-      created_at:
-        row.created_at instanceof Date
-          ? row.created_at.toISOString()
-          : String(row.created_at),
+      created_at: new Date(Number(row.created_at_ms)).toISOString(),
       season_count: Number(row.season_count ?? 0),
       episode_count: Number(row.episode_count ?? 0),
       start_year: (row.start_year as string | null) ?? null,
