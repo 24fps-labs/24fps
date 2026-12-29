@@ -198,6 +198,7 @@ interface HomeLibraryProps {
   movies: MovieGroup[];
   tvShows: TvShowItem[];
   isLoading: boolean;
+  loadFailed: boolean;
   playerProtocol: string;
   scrollRef: RefObject<HTMLDivElement | null>;
   onSelectMovie: (mediaId: number | null) => void;
@@ -211,6 +212,7 @@ const HomeLibrary = memo(function HomeLibrary({
   movies,
   tvShows,
   isLoading,
+  loadFailed,
   playerProtocol,
   scrollRef,
   onSelectMovie,
@@ -324,6 +326,18 @@ const HomeLibrary = memo(function HomeLibrary({
       <div className="empty:hidden">
         <ContinueWatchingRow userId={userId} playerProtocol={playerProtocol} />
       </div>
+
+      {recentlyAdded.length === 0 && (
+        <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+          <Film size={48} className="text-muted-foreground/30 mb-2" />
+          <p className="text-lg font-medium">
+            {loadFailed ? <>Couldn&apos;t load your library</> : "Your library is empty"}
+          </p>
+          <p className="text-sm">
+            {loadFailed ? "Refresh the page to try again." : "Check back later."}
+          </p>
+        </div>
+      )}
 
       {recentlyAdded.length > 0 && (
         <HomeShelf
@@ -1127,6 +1141,7 @@ export function FileBrowser({
             movies={movies}
             tvShows={tvShows}
             isLoading={isHomeLoading}
+            loadFailed={failedTabs.movies || failedTabs.tv}
             playerProtocol={playerProtocol}
             scrollRef={scrollRef}
             onSelectMovie={handleSelectMovie}
