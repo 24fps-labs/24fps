@@ -6,8 +6,9 @@ import {
   getWatchedPosition,
 } from "@/lib/db";
 import { requireDaemonOrActiveUser } from "@/lib/api-auth";
-import { getValidAccessToken, requestCdnLink } from "@/lib/torbox";
-import { CdnQueueBusyError, enqueueCdnJob } from "@/lib/cdn-queue";
+import { mintCdnLink } from "@/lib/cdn-link";
+import { extractClientIp } from "@/lib/client-ip";
+import { CdnQueueBusyError } from "@/lib/cdn-queue";
 import { createRouteLogger, elapsedMs } from "@/lib/logger";
 
 export const dynamic = "force-dynamic";
@@ -61,23 +62,13 @@ export async function POST(request: Request) {
 
     let cdnUrl: string;
     try {
-      cdnUrl = await enqueueCdnJob({
+      cdnUrl = await mintCdnLink({
         userId: user.id,
-        queueKey: next.torbox_account_id,
+        torboxAccountId: next.torbox_account_id,
+        torboxTorrentId: next.torbox_torrent_id,
+        torboxFileId: next.torbox_file_id,
+        userIp: extractClientIp(request),
         signal: request.signal,
-        run: async (jobSignal, releaseSlot) => {
-          const accessToken = await getValidAccessToken(
-            next.torbox_account_id,
-            jobSignal
-          );
-          releaseSlot();
-          return requestCdnLink(
-            next.torbox_torrent_id,
-            next.torbox_file_id,
-            accessToken,
-            jobSignal
-          );
-        },
       });
     } catch (e) {
       if (e instanceof CdnQueueBusyError) {

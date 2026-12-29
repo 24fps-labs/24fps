@@ -49,14 +49,15 @@ interface TvShowSheetProps {
 }
 
 function formatEpCode(ep: Pick<TvEpisodeGroup, "season_number" | "episode_number">): string {
-  return `S${String(ep.season_number).padStart(2, "0")}E${String(
-    ep.episode_number
-  ).padStart(2, "0")}`;
+  const season = `S${String(ep.season_number).padStart(2, "0")}`;
+  if (ep.episode_number == null) return season;
+  return `${season}E${String(ep.episode_number).padStart(2, "0")}`;
 }
 
 function formatFrameNumber(
   ep: Pick<TvEpisodeGroup, "episode_number" | "episode_end_number">
-): string {
+): string | null {
+  if (ep.episode_number == null) return null;
   const start = String(ep.episode_number).padStart(2, "0");
   if (ep.episode_end_number && ep.episode_end_number > ep.episode_number) {
     return `${start}–${String(ep.episode_end_number).padStart(2, "0")}`;
@@ -65,6 +66,7 @@ function formatFrameNumber(
 }
 
 function episodeKey(ep: TvEpisodeGroup): string {
+  if (ep.episode_number == null) return `file:${ep.versions[0].file_id}`;
   return `${ep.season_number}:${ep.episode_number}:${ep.episode_end_number ?? ""}`;
 }
 
@@ -75,6 +77,18 @@ function pickInitialEpisode(season: TvSeasonGroup | undefined): TvEpisodeGroup |
     season.episodes.find((ep) => !ep.completed) ??
     season.episodes[0]
   );
+}
+
+function pickInitialSeason(seasons: TvSeasonGroup[]): TvSeasonGroup {
+  const lastWatched = seasons.findLastIndex((s) =>
+    s.episodes.some((ep) => ep.completed || ep.percent > 0)
+  );
+  if (lastWatched === -1) return seasons[0];
+  const finished = seasons[lastWatched].episodes.every(
+    (ep) => ep.completed || ep.episode_number == null
+  );
+  if (!finished) return seasons[lastWatched];
+  return seasons[lastWatched + 1] ?? seasons[0];
 }
 
 interface EpisodeCardProps {
@@ -152,16 +166,18 @@ const EpisodeCard = memo(function EpisodeCard({
               : "font-medium text-white/55 [@media(hover:hover)]:group-hover:text-white/90"
           )}
         >
-          <span
-            className={cn(
-              "mr-1.5 tabular-nums transition-colors duration-200",
-              isSelected
-                ? "text-white/75"
-                : "text-white/40 [@media(hover:hover)]:group-hover:text-white/65"
-            )}
-          >
-            {frameNumber}
-          </span>
+          {frameNumber && (
+            <span
+              className={cn(
+                "mr-1.5 tabular-nums transition-colors duration-200",
+                isSelected
+                  ? "text-white/75"
+                  : "text-white/40 [@media(hover:hover)]:group-hover:text-white/65"
+              )}
+            >
+              {frameNumber}
+            </span>
+          )}
           {ep.episode_title}
         </span>
         <span className="flex shrink-0 items-center gap-1">
@@ -259,7 +275,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
 
         const seasons = data.seasons || [];
         if (seasons.length > 0) {
-          let initialSeason = seasons[0].seasonNumber;
+          let initialSeason = pickInitialSeason(seasons).seasonNumber;
           try {
             const saved = sessionStorage.getItem(`webdoma_season_${showId}`);
             const parsed = saved ? parseInt(saved, 10) : NaN;

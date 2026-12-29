@@ -116,6 +116,7 @@ const MovieCard = memo(function MovieCard({ movieGroup, onSelect }: MovieCardPro
 interface MoviesGridProps {
   movies: MovieGroup[];
   isLoading: boolean;
+  loadFailed?: boolean;
   searchQuery: string;
   selectedGenre?: string | null;
   onSelectGenre?: (genre: string | null) => void;
@@ -129,6 +130,7 @@ interface MoviesGridProps {
 export const MoviesGrid = memo(function MoviesGrid({
   movies,
   isLoading,
+  loadFailed = false,
   searchQuery,
   selectedGenre = null,
   onSelectGenre,
@@ -286,6 +288,16 @@ export const MoviesGrid = memo(function MoviesGrid({
 
   if (isLoading && !hideGrid) {
     return <LibraryGridSkeleton />;
+  }
+
+  if (loadFailed && movies.length === 0 && !hideGrid) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+        <Film size={48} className="text-muted-foreground/30 mb-2" />
+        <p className="text-lg font-medium">Couldn&apos;t load movies</p>
+        <p className="text-sm">Refresh the page to try again.</p>
+      </div>
+    );
   }
 
   const showFilterBar = !hideGrid && movies.length > 0 && Boolean(onSelectGenre);

@@ -2,9 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireActiveUser } from "@/lib/api-auth";
 import { getAccessibleFileForUser } from "@/lib/db";
-import { getValidAccessToken, requestCdnLink } from "@/lib/torbox";
+import { mintCdnLink } from "@/lib/cdn-link";
+import { extractClientIp } from "@/lib/client-ip";
 import { deriveDaemonKeyFingerprint, formatDaemonKey } from "@/lib/crypto";
-import { CdnQueueBusyError, enqueueCdnJob, getQueueDepth } from "@/lib/cdn-queue";
+import { CdnQueueBusyError, getQueueDepth, type QueueProgressEvent } from "@/lib/cdn-queue";
 import { createRouteLogger, elapsedMs } from "@/lib/logger";
 import type { CdnLinkSseEvent } from "@/lib/types";
 
@@ -13,17 +14,6 @@ export const dynamic = "force-dynamic";
 const cdnLinkSchema = z.object({
   file_id: z.number().int().positive(),
 });
-
-function extractClientIp(request: Request): string | undefined {
-  const xff = request.headers.get("x-forwarded-for");
-  const candidate = xff?.split(",")[0]?.trim() || request.headers.get("x-real-ip")?.trim();
-  if (!candidate) return undefined;
-  // Ignore loopback / local development addresses so TorBox routes by server region cleanly
-  if (candidate === "127.0.0.1" || candidate === "::1" || candidate.startsWith("::ffff:127.")) {
-    return undefined;
-  }
-  return candidate;
-}
 
 function mapTorBoxError(e: unknown): { message: string; status: number } {
   if (e instanceof CdnQueueBusyError) {
@@ -102,19 +92,19 @@ export async function POST(request: Request) {
       "Queued CDN link request"
     );
 
-    const executeCdnGeneration = async (jobSignal: AbortSignal, releaseSlot: () => void) => {
-      const accessToken = await getValidAccessToken(
-        accessibleFile.torboxAccountId,
-        jobSignal
-      );
-      releaseSlot();
-      const cdnUrl = await requestCdnLink(
-        accessibleFile.torboxTorrentId,
-        accessibleFile.torboxFileId,
-        accessToken,
-        jobSignal,
-        userIp
-      );
+    const executeCdnGeneration = async (
+      signal: AbortSignal,
+      onProgress?: (event: QueueProgressEvent) => void
+    ) => {
+      const cdnUrl = await mintCdnLink({
+        userId: user.id,
+        torboxAccountId: accessibleFile.torboxAccountId,
+        torboxTorrentId: accessibleFile.torboxTorrentId,
+        torboxFileId: accessibleFile.torboxFileId,
+        userIp,
+        signal,
+        onProgress,
+      });
       const daemonKeyId = deriveDaemonKeyFingerprint(
         formatDaemonKey(user.id, user.sessionVersion)
       );
@@ -149,17 +139,11 @@ export async function POST(request: Request) {
             } catch {}
           };
 
-          enqueueCdnJob({
-            userId: user.id,
-            queueKey: accessibleFile.torboxAccountId,
-            signal: abortController.signal,
-            onProgress: (ev) => {
-              if (ev.type === "queued" && ev.ahead > 0) {
-                reqLog.debug({ ahead: ev.ahead }, "CDN request waiting in queue");
-              }
-              send(ev);
-            },
-            run: executeCdnGeneration,
+          executeCdnGeneration(abortController.signal, (ev) => {
+            if (ev.type === "queued" && ev.ahead > 0) {
+              reqLog.debug({ ahead: ev.ahead }, "CDN request waiting in queue");
+            }
+            send(ev);
           })
             .then((result) => {
               reqLog.info(
@@ -203,12 +187,7 @@ export async function POST(request: Request) {
     }
 
     try {
-      const result = await enqueueCdnJob({
-        userId: user.id,
-        queueKey: accessibleFile.torboxAccountId,
-        signal: request.signal,
-        run: executeCdnGeneration,
-      });
+      const result = await executeCdnGeneration(request.signal);
 
       reqLog.info(
         { status: 200, durationMs: elapsedMs(startedAt) },

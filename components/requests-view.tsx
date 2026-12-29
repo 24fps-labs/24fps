@@ -301,7 +301,7 @@ export function RequestsView() {
           poster_url: dialogTarget.poster_url,
           backdrop_url: dialogTarget.backdrop_url,
           overview: dialogTarget.overview,
-          user_note: userNote.trim() || null,
+          user_note: userNote.trim() || (dialogTarget.initialNote ? "" : null),
         }),
       });
 
@@ -582,6 +582,12 @@ export function RequestsView() {
                                       backdrop_url: item.backdrop_url,
                                       overview: item.overview,
                                       isUpvote: true,
+                                      initialNote:
+                                        requests.find(
+                                          (r) =>
+                                            r.tmdb_id === item.tmdb_id &&
+                                            r.media_type === item.media_type
+                                        )?.my_note ?? "",
                                     })
                                   }
                                 >

@@ -77,6 +77,7 @@ const TvShowCard = memo(function TvShowCard({ show, onSelect }: TvShowCardProps)
 interface TvShowsGridProps {
   shows: TvShowItem[];
   isLoading: boolean;
+  loadFailed: boolean;
   searchQuery: string;
   selectedGenre?: string | null;
   onSelectGenre?: (genre: string | null) => void;
@@ -89,6 +90,7 @@ interface TvShowsGridProps {
 export const TvShowsGrid = memo(function TvShowsGrid({
   shows,
   isLoading,
+  loadFailed,
   searchQuery,
   selectedGenre = null,
   onSelectGenre,
@@ -140,6 +142,16 @@ export const TvShowsGrid = memo(function TvShowsGrid({
 
   if (isLoading) {
     return <LibraryGridSkeleton />;
+  }
+
+  if (loadFailed && shows.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+        <Tv size={48} className="text-muted-foreground/30 mb-2" />
+        <p className="text-lg font-medium">Couldn&apos;t load TV shows</p>
+        <p className="text-sm">Refresh the page to try again.</p>
+      </div>
+    );
   }
 
   const showFilterBar = shows.length > 0 && Boolean(onSelectGenre);
