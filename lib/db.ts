@@ -535,11 +535,21 @@ export async function getBannersVersionSignature(): Promise<string> {
       (
         SELECT COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE is_hidden)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
         FROM admin_torbox_files
-      ) AS files_sig
+      ) AS files_sig,
+      (
+        SELECT COUNT(*)::text || ':' || COUNT(*) FILTER (WHERE is_hidden)::text || ':' || COALESCE(MAX(updated_at)::text, 'none')
+        FROM tv_episodes
+      ) AS episodes_sig
   `);
   const row = result.rows[0] as Record<string, string | null> | undefined;
   if (!row) return "empty";
-  return [row.accounts_sig, row.banners_sig, row.media_sig, row.files_sig].join("|");
+  return [
+    row.accounts_sig,
+    row.banners_sig,
+    row.media_sig,
+    row.files_sig,
+    row.episodes_sig,
+  ].join("|");
 }
 
 export async function getContinueWatchingVersionSignature(
