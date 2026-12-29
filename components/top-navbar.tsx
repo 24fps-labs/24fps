@@ -284,7 +284,11 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
           window.history.replaceState(null, "", `/?${params.toString()}`);
         }
       }
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      if (activeTab === "home") {
+        document
+          .querySelector("[data-library-scroll]")
+          ?.scrollTo({ top: 0, behavior: "smooth" });
+      }
     }
   };
 
@@ -650,6 +654,7 @@ export function TopNavbar({ username, initialTab }: TopNavbarProps) {
             <Link
               href="/"
               onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 if (isHome) e.preventDefault();
                 handleBrandClick();
               }}

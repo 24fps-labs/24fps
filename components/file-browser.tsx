@@ -1117,6 +1117,7 @@ export function FileBrowser({
     <div
       className="flex-1 overflow-y-auto scroll-pt-20 pb-8"
       ref={scrollRef}
+      data-library-scroll
       onScroll={handleScroll}
     >
       {activeTab === "home" && !hasSearchQuery && (
