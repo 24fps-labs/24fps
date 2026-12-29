@@ -847,10 +847,7 @@ export function FileBrowser({
         return;
       }
 
-      if (res.status === 304) {
-        setIsBannersLoading(false);
-        return;
-      }
+      if (res.status === 304) return;
 
       if (res.ok) {
         const { data: json } = await safeParseJson<{ banners?: FeaturedBannerItem[] }>(
@@ -862,7 +859,6 @@ export function FileBrowser({
           await setCachedData(cacheKey, res.headers.get("etag"), json.banners);
         }
       }
-      setIsBannersLoading(false);
     },
     [userId]
   );
@@ -897,12 +893,22 @@ export function FileBrowser({
         }
       };
 
+      const loadBanners = async () => {
+        try {
+          await fetchBanners(forceRefresh, controller.signal, seq);
+        } finally {
+          if (seq === loadSeqRef.current && !controller.signal.aborted) {
+            setIsBannersLoading(false);
+          }
+        }
+      };
+
       try {
         if (currentTab === "home") {
           await Promise.all([
             loadTab("movies"),
             loadTab("tv"),
-            fetchBanners(forceRefresh, controller.signal, seq),
+            loadBanners(),
           ]);
         } else {
           await loadTab(currentTab);
@@ -915,7 +921,6 @@ export function FileBrowser({
       } finally {
         if (seq === loadSeqRef.current) {
           setIsLoading(false);
-          setIsBannersLoading(false);
         }
       }
     },
