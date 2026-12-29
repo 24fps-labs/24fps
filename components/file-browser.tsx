@@ -49,6 +49,29 @@ function useDebouncedSearch(query: string, delayMs: number): string {
   return query === "" ? "" : debounced;
 }
 
+function useLibrarySearch(
+  activeTab: LibraryTab,
+  scrollRef: RefObject<HTMLDivElement | null>,
+  onFilteredChange: (isFiltered: boolean) => void
+): string {
+  const searchQuery = useFileStore((s) => s.searchQuery);
+  const debouncedSearchQuery = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
+  const appliedSearchQuery = searchQuery.trim() === "" ? "" : debouncedSearchQuery;
+  const deferredSearchQuery = useDeferredValue(appliedSearchQuery);
+  const isSearching = searchQuery.trim() !== "";
+  const isFiltered = deferredSearchQuery !== "";
+
+  useEffect(() => {
+    if (isSearching) scrollRef.current?.scrollTo({ top: 0 });
+  }, [isSearching, activeTab, deferredSearchQuery, scrollRef]);
+
+  useEffect(() => {
+    onFilteredChange(isFiltered);
+  }, [isFiltered, onFilteredChange]);
+
+  return deferredSearchQuery;
+}
+
 function featuredItemsToBannerItems(
   items: FeaturedBannerItem[],
   movieMap: Map<number, MovieGroup>
@@ -180,6 +203,7 @@ interface HomeLibraryProps {
   onSelectMovie: (mediaId: number | null) => void;
   onSelectShow: (mediaId: number | null) => void;
   onOpenTab: (tab: LibraryTab) => void;
+  onFilteredChange: (isFiltered: boolean) => void;
 }
 
 const HomeLibrary = memo(function HomeLibrary({
@@ -192,12 +216,9 @@ const HomeLibrary = memo(function HomeLibrary({
   onSelectMovie,
   onSelectShow,
   onOpenTab,
+  onFilteredChange,
 }: HomeLibraryProps) {
-  const searchQuery = useFileStore((s) => s.searchQuery);
-  const debouncedSearchQuery = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
-  const deferredSearchQuery = useDeferredValue(
-    searchQuery.trim() === "" ? "" : debouncedSearchQuery
-  );
+  const deferredSearchQuery = useLibrarySearch("home", scrollRef, onFilteredChange);
   const normalizedSearch = deferredSearchQuery.trim().toLowerCase();
 
   const movieCards = useMemo<HomePosterItem[]>(
@@ -394,20 +415,7 @@ const ActiveLibraryGrid = memo(function ActiveLibraryGrid({
   onSelectShow,
   onFilteredChange,
 }: ActiveLibraryGridProps) {
-  const searchQuery = useFileStore((s) => s.searchQuery);
-  const debouncedSearchQuery = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
-  const appliedSearchQuery = searchQuery.trim() === "" ? "" : debouncedSearchQuery;
-  const deferredSearchQuery = useDeferredValue(appliedSearchQuery);
-  const isSearching = searchQuery.trim() !== "";
-  const isFiltered = deferredSearchQuery !== "";
-
-  useEffect(() => {
-    if (isSearching) scrollRef.current?.scrollTo({ top: 0 });
-  }, [isSearching, activeTab, deferredSearchQuery, scrollRef]);
-
-  useEffect(() => {
-    onFilteredChange(isFiltered);
-  }, [isFiltered, onFilteredChange]);
+  const deferredSearchQuery = useLibrarySearch(activeTab, scrollRef, onFilteredChange);
 
   if (activeTab === "movies") {
     return (
@@ -1124,6 +1132,7 @@ export function FileBrowser({
             onSelectMovie={handleSelectMovie}
             onSelectShow={handleSelectShow}
             onOpenTab={setActiveTab}
+            onFilteredChange={setIsFiltered}
           />
         ) : (
           <ActiveLibraryGrid
