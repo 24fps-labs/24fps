@@ -19,6 +19,7 @@ import { HomeShelf } from "@/components/home-shelf";
 import { MoviesGrid } from "@/components/movies-grid";
 import { LibraryGridSkeleton } from "@/components/skeletons";
 import { TvShowsGrid } from "@/components/tv-shows-grid";
+import { VirtualGrid } from "@/components/virtual-grid";
 
 const TvShowSheet = dynamic(
   () => import("@/components/tv-show-sheet").then((mod) => mod.TvShowSheet),
@@ -30,7 +31,7 @@ import { extractBannerThemeColors } from "@/lib/banner-color";
 import { getCachedData, setCachedData } from "@/lib/library-cache";
 import { clearPersistedUserData, useFileStore, type LibraryTab } from "@/lib/store";
 import { applyThemeColors, getStoredCustomThemeColors } from "@/lib/themes";
-import { safeParseJson, tmdbPosterSrcSet, tmdbSizedUrl } from "@/lib/utils";
+import { cn, safeParseJson, tmdbPosterSrcSet, tmdbSizedUrl } from "@/lib/utils";
 import type { FeaturedBannerItem, MovieGroup, TvShowItem } from "@/lib/types";
 
 const SEARCH_DEBOUNCE_MS = 700;
@@ -85,27 +86,32 @@ interface HomePosterItem {
   completed?: boolean;
 }
 
-function HomeShelfCard({
+const HomeShelfCard = memo(function HomeShelfCard({
   item,
   showKindBadge = false,
-  onClick,
+  fluid = false,
+  onSelect,
 }: {
   item: HomePosterItem;
   showKindBadge?: boolean;
-  onClick: () => void;
+  fluid?: boolean;
+  onSelect: (item: HomePosterItem) => void;
 }) {
   return (
     <Card
       role="button"
       tabIndex={0}
-      onClick={onClick}
+      onClick={() => onSelect(item)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onClick();
+          onSelect(item);
         }
       }}
-      className="navigable-card contain-card shrink-0 snap-start w-[144px] sm:w-[168px] group relative rounded-xl border-0 bg-transparent transition-shadow duration-300 [@media(hover:hover)]:hover:shadow-2xl [@media(hover:hover)]:hover:shadow-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:outline-none cursor-pointer"
+      className={cn(
+        "navigable-card contain-card group relative rounded-xl border-0 bg-transparent transition-shadow duration-300 [@media(hover:hover)]:hover:shadow-2xl [@media(hover:hover)]:hover:shadow-primary/20 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus:outline-none cursor-pointer",
+        fluid ? "w-full" : "shrink-0 snap-start w-[144px] sm:w-[168px]"
+      )}
     >
       <div
         className={
@@ -162,7 +168,182 @@ function HomeShelfCard({
       </div>
     </Card>
   );
+});
+
+interface HomeLibraryProps {
+  userId: number;
+  movies: MovieGroup[];
+  tvShows: TvShowItem[];
+  isLoading: boolean;
+  playerProtocol: string;
+  scrollRef: RefObject<HTMLDivElement | null>;
+  onSelectMovie: (mediaId: number | null) => void;
+  onSelectShow: (mediaId: number | null) => void;
+  onOpenTab: (tab: LibraryTab) => void;
 }
+
+const HomeLibrary = memo(function HomeLibrary({
+  userId,
+  movies,
+  tvShows,
+  isLoading,
+  playerProtocol,
+  scrollRef,
+  onSelectMovie,
+  onSelectShow,
+  onOpenTab,
+}: HomeLibraryProps) {
+  const searchQuery = useFileStore((s) => s.searchQuery);
+  const debouncedSearchQuery = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
+  const deferredSearchQuery = useDeferredValue(
+    searchQuery.trim() === "" ? "" : debouncedSearchQuery
+  );
+  const normalizedSearch = deferredSearchQuery.trim().toLowerCase();
+
+  const movieCards = useMemo<HomePosterItem[]>(
+    () =>
+      movies.map((m) => ({
+        key: `movie:${m.media_id}`,
+        kind: "movie",
+        mediaId: m.media_id,
+        title: m.title,
+        year: m.year,
+        posterUrl: m.poster_url,
+        runtimeMinutes: m.runtime_minutes,
+        createdAt: m.created_at,
+        percent: m.percent,
+        completed: m.completed,
+      })),
+    [movies]
+  );
+
+  const showCards = useMemo<HomePosterItem[]>(
+    () =>
+      tvShows.map((s) => ({
+        key: `tv:${s.media_id}`,
+        kind: "tv",
+        mediaId: s.media_id,
+        title: s.show_title,
+        year: s.start_year,
+        posterUrl: s.poster_url,
+        runtimeMinutes: s.runtime_minutes,
+        createdAt: s.created_at,
+      })),
+    [tvShows]
+  );
+
+  const recentlyAdded = useMemo(() => {
+    return [...movieCards, ...showCards]
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+      .slice(0, HOME_SHELF_LIMIT);
+  }, [movieCards, showCards]);
+
+  const moviePreview = useMemo(
+    () => movieCards.slice(0, HOME_SHELF_LIMIT),
+    [movieCards]
+  );
+
+  const showPreview = useMemo(
+    () => showCards.slice(0, HOME_SHELF_LIMIT),
+    [showCards]
+  );
+
+  const matches = useMemo(() => {
+    if (!normalizedSearch) return [];
+    return [...movieCards, ...showCards].filter((item) =>
+      item.title.toLowerCase().includes(normalizedSearch)
+    );
+  }, [movieCards, showCards, normalizedSearch]);
+
+  const handleSelect = useCallback(
+    (item: HomePosterItem) => {
+      if (item.kind === "movie") onSelectMovie(item.mediaId);
+      else onSelectShow(item.mediaId);
+    },
+    [onSelectMovie, onSelectShow]
+  );
+
+  const renderMatch = useCallback(
+    (item: HomePosterItem) => (
+      <HomeShelfCard key={item.key} item={item} showKindBadge fluid onSelect={handleSelect} />
+    ),
+    [handleSelect]
+  );
+
+  if (normalizedSearch && !isLoading) {
+    if (matches.length === 0) {
+      return (
+        <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
+          <Film size={48} className="text-muted-foreground/30 mb-2" />
+          <p className="text-lg font-medium">No matches found</p>
+          <p className="text-sm">Try adjusting your search.</p>
+        </div>
+      );
+    }
+    return (
+      <VirtualGrid items={matches} scrollRef={scrollRef}>
+        {renderMatch}
+      </VirtualGrid>
+    );
+  }
+
+  if (isLoading) {
+    return (
+      <div className="space-y-6">
+        <div className="empty:hidden">
+          <ContinueWatchingRow userId={userId} playerProtocol={playerProtocol} />
+        </div>
+        <LibraryGridSkeleton />
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      <div className="empty:hidden">
+        <ContinueWatchingRow userId={userId} playerProtocol={playerProtocol} />
+      </div>
+
+      {recentlyAdded.length > 0 && (
+        <HomeShelf
+          title="Recently Added"
+        >
+          {recentlyAdded.map((item) => (
+            <HomeShelfCard key={item.key} item={item} showKindBadge onSelect={handleSelect} />
+          ))}
+        </HomeShelf>
+      )}
+
+      {moviePreview.length > 0 && (
+        <HomeShelf
+          title="Movies"
+          actionLabel="See all"
+          onAction={() => onOpenTab("movies")}
+          seeAllLabel="See all movies"
+          onSeeAll={() => onOpenTab("movies")}
+        >
+          {moviePreview.map((item) => (
+            <HomeShelfCard key={item.key} item={item} onSelect={handleSelect} />
+          ))}
+        </HomeShelf>
+      )}
+
+      {showPreview.length > 0 && (
+        <HomeShelf
+          title="Series"
+          actionLabel="See all"
+          onAction={() => onOpenTab("tv")}
+          seeAllLabel="See all series"
+          onSeeAll={() => onOpenTab("tv")}
+        >
+          {showPreview.map((item) => (
+            <HomeShelfCard key={item.key} item={item} onSelect={handleSelect} />
+          ))}
+        </HomeShelf>
+      )}
+    </div>
+  );
+});
 
 interface FileBrowserProps {
   userId: number;
@@ -270,8 +451,7 @@ export function FileBrowser({
 }: FileBrowserProps) {
   const activeTab = useFileStore((s) => s.activeTab);
   const selectedShowId = useFileStore((s) => s.selectedShowId);
-  const searchQuery = useFileStore((s) => s.searchQuery);
-  const hasSearchQuery = searchQuery.trim().length > 0;
+  const hasSearchQuery = useFileStore((s) => s.searchQuery.trim().length > 0);
   const dynamicBannerColors = useFileStore((s) => s.dynamicBannerColors);
   const setActiveTab = useFileStore((s) => s.setActiveTab);
   const hydrateActiveTab = useFileStore((s) => s.hydrateActiveTab);
@@ -279,10 +459,6 @@ export function FileBrowser({
   const setIsNavScrolled = useFileStore((s) => s.setIsNavScrolled);
   const hydrateDynamicBannerColors = useFileStore((s) => s.hydrateDynamicBannerColors);
   const setSearchQuery = useFileStore((s) => s.setSearchQuery);
-  const debouncedHomeSearch = useDebouncedSearch(searchQuery, SEARCH_DEBOUNCE_MS);
-  const deferredHomeSearch = useDeferredValue(
-    searchQuery.trim() === "" ? "" : debouncedHomeSearch
-  );
 
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentStartRef = useRef<HTMLDivElement>(null);
@@ -371,6 +547,10 @@ export function FileBrowser({
     activeTab === "home" &&
     !hasSearchQuery &&
     (isBannersLoading || featuredBanners.length > 0);
+  const handleCloseShow = useCallback(() => {
+    setSelectedShowId(null);
+  }, [setSelectedShowId]);
+
   const [isFiltered, setIsFiltered] = useState(false);
   const showLibrary = !hasSearchQuery && !isFiltered;
   const isMoviesLoading =
@@ -898,62 +1078,6 @@ export function FileBrowser({
     [featuredBanners, movieMap]
   );
 
-  const movieCards = useMemo<HomePosterItem[]>(
-    () =>
-      movies.map((m) => ({
-        key: `movie:${m.media_id}`,
-        kind: "movie",
-        mediaId: m.media_id,
-        title: m.title,
-        year: m.year,
-        posterUrl: m.poster_url,
-        runtimeMinutes: m.runtime_minutes,
-        createdAt: m.created_at,
-        percent: m.percent,
-        completed: m.completed,
-      })),
-    [movies]
-  );
-
-  const showCards = useMemo<HomePosterItem[]>(
-    () =>
-      tvShows.map((s) => ({
-        key: `tv:${s.media_id}`,
-        kind: "tv",
-        mediaId: s.media_id,
-        title: s.show_title,
-        year: s.start_year,
-        posterUrl: s.poster_url,
-        runtimeMinutes: s.runtime_minutes,
-        createdAt: s.created_at,
-      })),
-    [tvShows]
-  );
-
-  const recentlyAdded = useMemo(() => {
-    return [...movieCards, ...showCards]
-      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, HOME_SHELF_LIMIT);
-  }, [movieCards, showCards]);
-
-  const moviePreview = useMemo(
-    () => movieCards.slice(0, HOME_SHELF_LIMIT),
-    [movieCards]
-  );
-
-  const showPreview = useMemo(
-    () => showCards.slice(0, HOME_SHELF_LIMIT),
-    [showCards]
-  );
-
-  const normalizedHomeSearch = deferredHomeSearch.trim().toLowerCase();
-  const homeSearchMatches = useMemo(() => {
-    if (!normalizedHomeSearch) return [];
-    return [...movieCards, ...showCards].filter((item) =>
-      item.title.toLowerCase().includes(normalizedHomeSearch)
-    );
-  }, [movieCards, showCards, normalizedHomeSearch]);
-
   const selectedShow = useMemo(
     () =>
       selectedShowId != null
@@ -990,116 +1114,39 @@ export function FileBrowser({
         }
       >
         {activeTab === "home" ? (
-          normalizedHomeSearch ? (
-            homeSearchMatches.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
-                <Film size={48} className="text-muted-foreground/30 mb-2" />
-                <p className="text-lg font-medium">No matches found</p>
-                <p className="text-sm">Try adjusting your search.</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
-                {homeSearchMatches.map((item) => (
-                  <HomeShelfCard
-                    key={item.key}
-                    item={item}
-                    showKindBadge
-                    onClick={() => {
-                      if (item.kind === "movie") setSelectedMovieId(item.mediaId);
-                      else setSelectedShowId(item.mediaId);
-                    }}
-                  />
-                ))}
-              </div>
-            )
-          ) : isHomeLoading ? (
-            <div className="space-y-6">
-              <div className="empty:hidden">
-                <ContinueWatchingRow userId={userId} playerProtocol={playerProtocol} />
-              </div>
-              <LibraryGridSkeleton />
-            </div>
-            ) : (
-              <div className="space-y-8">
-                <div className="empty:hidden">
-                  <ContinueWatchingRow userId={userId} playerProtocol={playerProtocol} />
-                </div>
-
-                {recentlyAdded.length > 0 && (
-                  <HomeShelf title="Recently Added">
-                    {recentlyAdded.map((item) => (
-                      <HomeShelfCard
-                        key={item.key}
-                        item={item}
-                        showKindBadge
-                        onClick={() => {
-                          if (item.kind === "movie") setSelectedMovieId(item.mediaId);
-                          else setSelectedShowId(item.mediaId);
-                        }}
-                      />
-                    ))}
-                  </HomeShelf>
-                )}
-
-                {moviePreview.length > 0 && (
-                  <HomeShelf
-                    title="Movies"
-                    actionLabel="See all"
-                    onAction={() => setActiveTab("movies")}
-                    seeAllLabel="See all movies"
-                    onSeeAll={() => setActiveTab("movies")}
-                  >
-                    {moviePreview.map((item) => (
-                      <HomeShelfCard
-                        key={item.key}
-                        item={item}
-                        onClick={() => setSelectedMovieId(item.mediaId)}
-                      />
-                    ))}
-                  </HomeShelf>
-                )}
-
-                {showPreview.length > 0 && (
-                  <HomeShelf
-                    title="Series"
-                    actionLabel="See all"
-                    onAction={() => setActiveTab("tv")}
-                    seeAllLabel="See all series"
-                    onSeeAll={() => setActiveTab("tv")}
-                  >
-                    {showPreview.map((item) => (
-                      <HomeShelfCard
-                        key={item.key}
-                        item={item}
-                        onClick={() => setSelectedShowId(item.mediaId)}
-                      />
-                    ))}
-                  </HomeShelf>
-                )}
-              </div>
-            )
-          ) : (
-            <ActiveLibraryGrid
-              activeTab={activeTab}
-              movies={movies}
-              tvShows={tvShows}
-              isMoviesLoading={isMoviesLoading}
-              isTvLoading={isTvLoading}
-              moviesFailed={failedTabs.movies}
-              tvFailed={failedTabs.tv}
-              movieGenre={movieGenre}
-              tvGenre={tvGenre}
-              onSelectMovieGenre={handleSelectMovieGenre}
-              onSelectTvGenre={handleSelectTvGenre}
-              playerProtocol={playerProtocol}
-              scrollRef={scrollRef}
-              selectedMovieId={selectedMovieId}
-              selectedShowId={selectedShowId}
-              onSelectMovie={handleSelectMovie}
-              onSelectShow={handleSelectShow}
-              onFilteredChange={setIsFiltered}
-            />
-          )}
+          <HomeLibrary
+            userId={userId}
+            movies={movies}
+            tvShows={tvShows}
+            isLoading={isHomeLoading}
+            playerProtocol={playerProtocol}
+            scrollRef={scrollRef}
+            onSelectMovie={handleSelectMovie}
+            onSelectShow={handleSelectShow}
+            onOpenTab={setActiveTab}
+          />
+        ) : (
+          <ActiveLibraryGrid
+            activeTab={activeTab}
+            movies={movies}
+            tvShows={tvShows}
+            isMoviesLoading={isMoviesLoading}
+            isTvLoading={isTvLoading}
+            moviesFailed={failedTabs.movies}
+            tvFailed={failedTabs.tv}
+            movieGenre={movieGenre}
+            tvGenre={tvGenre}
+            onSelectMovieGenre={handleSelectMovieGenre}
+            onSelectTvGenre={handleSelectTvGenre}
+            playerProtocol={playerProtocol}
+            scrollRef={scrollRef}
+            selectedMovieId={selectedMovieId}
+            selectedShowId={selectedShowId}
+            onSelectMovie={handleSelectMovie}
+            onSelectShow={handleSelectShow}
+            onFilteredChange={setIsFiltered}
+          />
+        )}
       </div>
 
       {activeTab === "home" && (
@@ -1117,7 +1164,7 @@ export function FileBrowser({
             <TvShowSheet
               show={selectedShow}
               playerProtocol={playerProtocol}
-              onClose={() => setSelectedShowId(null)}
+              onClose={handleCloseShow}
             />
           )}
         </>
