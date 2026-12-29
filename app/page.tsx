@@ -20,7 +20,9 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     redirect("/login");
   }
   const initialTab =
-    params.tab === "tv" ? "tv" : params.tab === "movies" ? "movies" : undefined;
+    params.tab === "home" || params.tab === "movies" || params.tab === "tv"
+      ? params.tab
+      : undefined;
   const parsedShowId =
     params.showId && /^\d+$/.test(params.showId) ? Number(params.showId) : null;
   const initialQuery = typeof params.q === "string" ? params.q.trim() : "";

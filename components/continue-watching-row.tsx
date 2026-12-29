@@ -4,16 +4,19 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { Play, Check, X, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { launchPlayback } from "@/lib/client-play";
+import { getCachedData, setCachedData } from "@/lib/library-cache";
 import type { ContinueWatchingItem } from "@/lib/types";
 import { safeParseJson, cleanErrorMessage } from "@/lib/utils";
 
 interface ContinueWatchingRowProps {
+  userId: number;
   playerProtocol: string;
 }
 
 const FOCUS_RELOAD_MIN_INTERVAL_MS = 10_000;
 
 export const ContinueWatchingRow = memo(function ContinueWatchingRow({
+  userId,
   playerProtocol,
 }: ContinueWatchingRowProps) {
   const [items, setItems] = useState<ContinueWatchingItem[]>([]);
@@ -22,6 +25,7 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
     Record<number, "play" | "complete" | "hide">
   >({});
   const lastLoadAtRef = useRef(0);
+  const loadSeqRef = useRef(0);
   const busyFileIdsRef = useRef<Set<number>>(new Set());
 
   const startBusy = (fileId: number, action: "play" | "complete" | "hide") => {
@@ -39,21 +43,57 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
     });
   };
 
-  const load = useCallback(async () => {
-    lastLoadAtRef.current = Date.now();
-    try {
-      const res = await fetch("/api/library/continue-watching");
-      const { ok, data } = await safeParseJson<{ items?: ContinueWatchingItem[] }>(res);
-      if (!ok || !data) {
+  const load = useCallback(
+    async (forceRefresh = false) => {
+      const seq = ++loadSeqRef.current;
+      const cacheKey = `${userId}:v1:continue-watching`;
+      lastLoadAtRef.current = Date.now();
+
+      const cached = await getCachedData<ContinueWatchingItem[]>(cacheKey);
+      if (seq !== loadSeqRef.current) return;
+
+      if (cached.data !== null && !forceRefresh) {
+        setItems(cached.data);
         setLoaded(true);
-        return;
       }
-      setItems(data.items || []);
-      setLoaded(true);
-    } catch {
-      setLoaded(true);
-    }
-  }, []);
+
+      try {
+        const headers: Record<string, string> = {};
+        if (cached.etag && !forceRefresh) {
+          headers["If-None-Match"] = cached.etag;
+        }
+
+        const res = await fetch("/api/library/continue-watching", {
+          headers,
+          ...(forceRefresh ? { cache: "no-store" as const } : {}),
+        });
+        if (seq !== loadSeqRef.current) return;
+
+        if (res.status === 304) {
+          setLoaded(true);
+          return;
+        }
+
+        const { ok, data } = await safeParseJson<{ items?: ContinueWatchingItem[] }>(res);
+        if (seq !== loadSeqRef.current) return;
+
+        if (!ok || !data) {
+          setLoaded(true);
+          return;
+        }
+
+        const nextItems = data.items || [];
+        setItems(nextItems);
+        setLoaded(true);
+        await setCachedData(cacheKey, res.headers.get("etag"), nextItems);
+      } catch {
+        if (seq === loadSeqRef.current) {
+          setLoaded(true);
+        }
+      }
+    },
+    [userId]
+  );
 
   useEffect(() => {
     Promise.resolve().then(() => {
@@ -65,14 +105,20 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
       clearTimeout(timeoutId);
       timeoutId = setTimeout(() => {
         if (Date.now() - lastLoadAtRef.current < FOCUS_RELOAD_MIN_INTERVAL_MS) return;
-        load();
+        void load();
       }, 500);
     };
 
+    const onUpdated = () => {
+      void load(true);
+    };
+
     window.addEventListener("focus", onFocus);
+    window.addEventListener("torrent-files-updated", onUpdated);
     return () => {
       clearTimeout(timeoutId);
       window.removeEventListener("focus", onFocus);
+      window.removeEventListener("torrent-files-updated", onUpdated);
     };
   }, [load]);
 
@@ -99,7 +145,6 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
       if (ok) {
         toast.success("Marked as watched");
         window.dispatchEvent(new CustomEvent("torrent-files-updated"));
-        void load();
       } else {
         toast.error("Failed to mark as watched", { description: cleanErrorMessage(error) });
       }
@@ -122,7 +167,7 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
       const { ok, error } = await safeParseJson(res, "Failed to remove");
       if (ok) {
         toast.success("Removed from continue watching");
-        void load();
+        void load(true);
       } else {
         toast.error("Failed to remove", { description: cleanErrorMessage(error) });
       }
@@ -142,7 +187,7 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
       item.season_number != null && item.episode_number != null
         ? `S${pad2(item.season_number)}E${pad2(item.episode_number)}`
         : "";
-    if (item.media_type === "movie") return item.year;
+    if (item.media_type === "movie") return null;
     if (item.media_type === "tv") {
       if (item.up_next) return `Up next · ${item.episode_title || sxxeyy}`;
       if (item.episode_title) return item.episode_title;
@@ -160,7 +205,7 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
         </span>
       </div>
       <div id="continue-watching-content" className="pt-4">
-        <div className="flex gap-4 overflow-x-auto pb-2 snap-x snap-mandatory scrollbar-thin">
+        <div className="-mx-2 -mt-2 -mb-1 flex gap-4 overflow-x-auto px-2 pt-2 pb-3 scroll-pl-2 scroll-pr-2 snap-x snap-mandatory scrollbar-thin">
                 {items.map((item) => {
                     const busyAction = busyActions[item.file_id] ?? null;
                     const isBusy = busyAction !== null;
@@ -181,17 +226,26 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
                           void handlePlay(item);
                         }
                       }}
-                      className="contain-card shrink-0 snap-start w-52 sm:w-64 aspect-video rounded-xl border-0 bg-card overflow-hidden group relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="contain-card shrink-0 snap-start w-52 sm:w-64 aspect-video rounded-xl border-0 bg-transparent group relative cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
+                      <div
+                        className={
+                          item.backdrop_url
+                            ? "relative h-full w-full overflow-hidden rounded-xl bg-black isolate [clip-path:inset(0_round_calc(var(--radius)+4px))]"
+                            : "relative h-full w-full overflow-hidden rounded-xl bg-muted/40 isolate [clip-path:inset(0_round_calc(var(--radius)+4px))]"
+                        }
+                      >
                       {item.backdrop_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={item.backdrop_url}
-                          alt={item.title}
-                          className="h-full w-full object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-105"
-                          loading="lazy"
-                          decoding="async"
-                        />
+                        <div className="backdrop-fade-mask h-full w-full">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={item.backdrop_url}
+                            alt={item.title}
+                            className="h-full w-full object-cover transition-transform duration-500 [@media(hover:hover)]:group-hover:scale-105"
+                            loading="lazy"
+                            decoding="async"
+                          />
+                        </div>
                       ) : (
                         <div className="flex h-full w-full items-center justify-center bg-linear-to-br from-muted/50 to-muted/20 text-muted-foreground">
                           <Play size={32} className="opacity-40" />
@@ -247,7 +301,7 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
                       )}
 
                       <div
-                        className={`absolute inset-x-0 bottom-0 bg-linear-to-t from-black via-black/75 to-transparent pl-3 pt-10 pb-3 ${
+                        className={`absolute inset-x-0 bottom-0 pl-3 pb-3 ${
                           item.media_type === "tv" ? "pr-9" : "pr-3"
                         }`}
                       >
@@ -290,6 +344,7 @@ export const ContinueWatchingRow = memo(function ContinueWatchingRow({
                           />
                         </div>
                       )}
+                      </div>
                     </div>
                     );
                 })}

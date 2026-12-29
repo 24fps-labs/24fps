@@ -28,6 +28,9 @@ export interface MovieGroup {
   poster_url: string | null;
   backdrop_url: string | null;
   overview: string | null;
+  genres: string[] | null;
+  runtime_minutes: number | null;
+  created_at: string;
   percent: number;
   completed: boolean;
   versions: MediaFileVersion[];
@@ -40,6 +43,9 @@ export interface TvShowItem {
   poster_url: string | null;
   backdrop_url: string | null;
   overview: string | null;
+  genres: string[] | null;
+  runtime_minutes: number | null;
+  created_at: string;
   season_count: number;
   episode_count: number;
   start_year: string | null;
@@ -134,4 +140,18 @@ export type CdnLinkSseEvent =
 
 export interface ApiError {
   error: string;
+}
+
+export interface FeaturedBannerItem {
+  position: number;
+  media_id: number;
+  tmdb_id: number;
+  media_type: "movie" | "tv";
+  title: string;
+  year: string | null;
+  poster_url: string | null;
+  backdrop_url: string;
+  overview: string | null;
+  genres: string[] | null;
+  runtime_minutes: number | null;
 }

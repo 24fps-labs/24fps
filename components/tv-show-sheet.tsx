@@ -2,8 +2,8 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronDown, HardDrive, Layers, Tv, X } from "lucide-react";
-import { AnimatePresence, MotionConfig } from "motion/react";
+import { Check, ChevronDown, Tv, X } from "lucide-react";
+import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -54,15 +54,15 @@ function formatEpCode(ep: Pick<TvEpisodeGroup, "season_number" | "episode_number
   return `${season}E${String(ep.episode_number).padStart(2, "0")}`;
 }
 
-function formatEpShortCode(
+function formatFrameNumber(
   ep: Pick<TvEpisodeGroup, "episode_number" | "episode_end_number">
 ): string | null {
   if (ep.episode_number == null) return null;
   const start = String(ep.episode_number).padStart(2, "0");
   if (ep.episode_end_number && ep.episode_end_number > ep.episode_number) {
-    return `E${start}–E${String(ep.episode_end_number).padStart(2, "0")}`;
+    return `${start}–${String(ep.episode_end_number).padStart(2, "0")}`;
   }
-  return `E${start}`;
+  return start;
 }
 
 function episodeKey(ep: TvEpisodeGroup): string {
@@ -104,60 +104,112 @@ const EpisodeCard = memo(function EpisodeCard({
   isSelected,
   onSelect,
 }: EpisodeCardProps) {
-  const shortCode = formatEpShortCode(ep);
+  const frameNumber = formatFrameNumber(ep);
+  const inProgress = !ep.completed && ep.percent > 0;
+  const sizeLabel =
+    ep.versions.length === 1
+      ? ep.versions[0]?.sizeFormatted || "1 version"
+      : ep.versions.length > 1
+        ? `${ep.versions.length} versions`
+        : null;
 
   return (
     <button
       data-ep-key={epKey}
       type="button"
       onClick={() => onSelect(epKey)}
+      onFocus={() => {
+        if (!isSelected) onSelect(epKey);
+      }}
       className="contain-card group w-44 sm:w-52 shrink-0 snap-start flex flex-col gap-1.5 text-left cursor-pointer focus:outline-none"
     >
-      <div
+      <motion.div
+        animate={{ y: isSelected ? -2 : 0 }}
+        whileTap={{ scale: 0.985 }}
+        transition={{ type: "spring", stiffness: 380, damping: 28 }}
         className={cn(
-          "relative aspect-video w-full overflow-hidden rounded-xl bg-black/50 transition-shadow",
+          "relative aspect-video w-full rounded-xl transition-[filter,opacity,box-shadow] duration-300",
           isSelected
-            ? "ring-2 ring-ring shadow-[0_8px_20px_-6px_rgba(0,0,0,0.75)] group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
-            : "ring-1 ring-white/10 opacity-80 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-hover:ring-white/25 group-focus-visible:opacity-100 group-focus-visible:ring-2 group-focus-visible:ring-white/90 group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
+            ? "opacity-100 grayscale-0 ring-1 ring-white/30 shadow-[0_14px_28px_-10px_rgba(0,0,0,0.85)] group-focus-visible:ring-2 group-focus-visible:ring-ring group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
+            : "opacity-70 grayscale-[22%] ring-1 ring-white/10 [@media(hover:hover)]:group-hover:opacity-95 [@media(hover:hover)]:group-hover:grayscale-0 [@media(hover:hover)]:group-hover:ring-white/25 group-focus-visible:opacity-100 group-focus-visible:grayscale-0 group-focus-visible:ring-2 group-focus-visible:ring-white/90 group-focus-visible:ring-offset-2 group-focus-visible:ring-offset-black/80"
         )}
       >
-        {ep.still_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={ep.still_url}
-            alt={ep.episode_title}
-            className="h-full w-full object-cover transition-transform duration-300 [@media(hover:hover)]:group-hover:scale-105"
-            loading="lazy"
-            decoding="async"
+        <div className="relative h-full w-full overflow-hidden rounded-xl bg-black isolate [clip-path:inset(0_round_calc(var(--radius)+4px))]">
+          {ep.still_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={ep.still_url}
+              alt={ep.episode_title}
+              className="h-full w-full object-cover transition-transform duration-300 [@media(hover:hover)]:group-hover:scale-105"
+              loading="lazy"
+              decoding="async"
+            />
+          ) : (
+            <div className="flex h-full w-full items-center justify-center bg-muted/40 text-white/30">
+              <Tv size={24} />
+            </div>
+          )}
+
+          <WatchedProgressBar
+            percent={ep.percent ?? null}
+            completed={ep.completed}
           />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center text-white/30">
-            <Tv size={24} />
-          </div>
-        )}
+        </div>
+      </motion.div>
 
-        {shortCode && (
-          <span className="absolute top-1.5 left-1.5 rounded-md bg-black/80 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white border border-white/10">
-            {shortCode}
-          </span>
-        )}
-
-        <WatchedProgressBar
-          percent={ep.percent ?? null}
-          completed={ep.completed}
-        />
+      <div className="flex w-full items-center justify-between gap-2 px-0.5">
+        <span
+          className={cn(
+            "min-w-0 line-clamp-1 text-xs transition-colors duration-200",
+            isSelected
+              ? "font-semibold text-white"
+              : "font-medium text-white/55 [@media(hover:hover)]:group-hover:text-white/90"
+          )}
+        >
+          {frameNumber && (
+            <span
+              className={cn(
+                "mr-1.5 tabular-nums transition-colors duration-200",
+                isSelected
+                  ? "text-white/75"
+                  : "text-white/40 [@media(hover:hover)]:group-hover:text-white/65"
+              )}
+            >
+              {frameNumber}
+            </span>
+          )}
+          {ep.episode_title}
+        </span>
+        <span className="flex shrink-0 items-center gap-1">
+          {sizeLabel && (
+            <span
+              className={cn(
+                "whitespace-nowrap text-[11px] tabular-nums transition-colors duration-200",
+                isSelected
+                  ? "text-white/75"
+                  : "text-white/40 [@media(hover:hover)]:group-hover:text-white/65"
+              )}
+            >
+              {sizeLabel}
+            </span>
+          )}
+          {ep.completed ? (
+            <Check
+              size={11}
+              aria-label="Watched"
+              className={cn(
+                "shrink-0 transition-colors",
+                isSelected ? "text-primary" : "text-white/45"
+              )}
+            />
+          ) : inProgress ? (
+            <span
+              aria-label="In progress"
+              className="h-1.5 w-1.5 shrink-0 rounded-full bg-primary"
+            />
+          ) : null}
+        </span>
       </div>
-
-      <span
-        className={cn(
-          "line-clamp-1 text-xs font-semibold transition-colors",
-          isSelected
-            ? "text-white"
-            : "text-white/85 [@media(hover:hover)]:group-hover:text-white"
-        )}
-      >
-        {ep.episode_title}
-      </span>
     </button>
   );
 });
@@ -343,11 +395,17 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
     (epKey: string) => {
       if (!showId || !activeSeason) return;
       setShadeState(null);
-      setSelectionState({
-        showId,
-        seasonNumber: activeSeason.seasonNumber,
-        epKey,
-      });
+      setSelectionState((prev) =>
+        prev?.showId === showId &&
+        prev.seasonNumber === activeSeason.seasonNumber &&
+        prev.epKey === epKey
+          ? prev
+          : {
+              showId,
+              seasonNumber: activeSeason.seasonNumber,
+              epKey,
+            }
+      );
     },
     [showId, activeSeason]
   );
@@ -405,15 +463,14 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
           return;
         }
 
-        const nextEl = moveFocusSpatially(panelRef.current, e.key as ArrowDirection);
-        const nextEpKey = nextEl?.dataset.epKey;
+        const nextEl = moveFocusSpatially(panelRef.current, e.key as ArrowDirection, {
+          skipInvisible: true,
+        });
+        const nextEpKey =
+          nextEl?.dataset.epKey ??
+          nextEl?.closest<HTMLElement>("[data-ep-key]")?.dataset.epKey;
         if (nextEpKey && showId && activeSeason) {
-          setShadeState(null);
-          setSelectionState({
-            showId,
-            seasonNumber: activeSeason.seasonNumber,
-            epKey: nextEpKey,
-          });
+          handleSelectEpisode(nextEpKey);
         }
       }
     };
@@ -422,7 +479,16 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
     return () => {
       window.removeEventListener("keydown", handleKeyDown, true);
     };
-  }, [show, showId, seasons, activeSeason, pendingAction, onClose, handleSelectSeason]);
+  }, [
+    show,
+    showId,
+    seasons,
+    activeSeason,
+    pendingAction,
+    onClose,
+    handleSelectSeason,
+    handleSelectEpisode,
+  ]);
 
   const executeEpisodeAction = useCallback(
     async (action: MediaActionType, version: MediaDrawerVersion) => {
@@ -499,7 +565,6 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
 
   const posterUrl = currentDetail?.data?.show.posterUrl || show?.poster_url || null;
   const overview =
-    selectedEpisode?.episode_overview?.trim() ||
     currentDetail?.data?.show.overview?.trim() ||
     show?.overview?.trim() ||
     "No description available.";
@@ -507,7 +572,6 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
     selectedEpisode?.versions.length === 1
       ? selectedEpisode.versions[0]?.resolution?.trim() || null
       : null;
-  const epCode = selectedEpisode ? formatEpCode(selectedEpisode) : null;
 
   return (
     <>
@@ -569,8 +633,8 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                     <X size={17} />
                   </button>
 
-                  <div className="relative z-10 flex flex-1 flex-col overflow-y-auto px-4 min-[420px]:px-5 sm:px-8 pt-5 min-[420px]:pt-6 sm:pt-7 pb-6 min-[420px]:pb-7 gap-4 min-[420px]:gap-5">
-                    <div className="grid grid-cols-[auto_minmax(0,1fr)] min-[360px]:grid-rows-[1fr_auto] gap-x-3 min-[360px]:gap-x-3.5 min-[420px]:gap-x-4 sm:gap-x-6 gap-y-3 min-[360px]:gap-y-2 min-[420px]:gap-y-2.5 items-end">
+                  <div className="relative z-10 flex flex-1 flex-col overflow-y-auto px-4 min-[420px]:px-5 sm:px-8 pt-5 min-[420px]:pt-6 sm:pt-7 pb-6 min-[420px]:pb-7 gap-2.5 min-[420px]:gap-3">
+                    <div className="mb-1.5 min-[420px]:mb-2 grid grid-cols-[auto_minmax(0,1fr)] min-[360px]:grid-rows-[1fr_auto] gap-x-3 min-[360px]:gap-x-3.5 min-[420px]:gap-x-4 sm:gap-x-6 gap-y-3 min-[360px]:gap-y-2 min-[420px]:gap-y-2.5 items-end">
                       <div className="col-start-1 row-start-1 min-[360px]:row-span-2 w-20 min-[360px]:w-[88px] min-[420px]:w-28 sm:w-36 aspect-2/3 shrink-0 overflow-hidden rounded-xl bg-card/80 shadow-[0_24px_50px_-12px_rgba(0,0,0,0.85)] ring-1 ring-white/15">
                         {posterUrl ? (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -594,28 +658,13 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                           {show.show_title}
                         </h2>
 
-                        <div className="flex h-5 min-[420px]:h-6 flex-nowrap items-center gap-1.5 text-[11px] min-[420px]:text-xs font-medium text-white/85 min-w-0">
-                          {selectedEpisode && epCode ? (
-                            <>
-                              <span className="rounded-md bg-primary/20 px-1.5 min-[420px]:px-2 py-0.5 font-mono text-[10px] min-[420px]:text-[11px] font-semibold text-white border border-primary/25 shrink-0">
-                                {epCode}
-                              </span>
-                              <span className="truncate drop-shadow-sm">
-                                {selectedEpisode.episode_title}
-                              </span>
-                            </>
-                          ) : isLoading ? (
-                            <Skeleton className="h-5 w-40 rounded-md bg-white/15" />
-                          ) : null}
-                        </div>
-
                         <div className="flex min-h-5 flex-wrap items-center gap-1.5 min-[420px]:gap-2 text-[11px] min-[420px]:text-xs text-white/75">
                           {show.start_year && (
                             <span className="tabular-nums">{show.start_year}</span>
                           )}
 
                           {isLoading ? (
-                            <Skeleton className="h-4 w-24 rounded-md bg-white/15" />
+                            <Skeleton className="h-4 w-14 rounded-md bg-white/15" />
                           ) : (
                             selectedEpisode && (
                               <>
@@ -632,24 +681,6 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                                     </span>
                                   </>
                                 )}
-                                {(show.start_year || singleResolution) && (
-                                  <span
-                                    aria-hidden="true"
-                                    className="h-3 w-px bg-white/25 shrink-0"
-                                  />
-                                )}
-                                <span className="inline-flex items-center gap-1 tabular-nums">
-                                  {selectedEpisode.versions.length === 1 &&
-                                  selectedEpisode.versions[0]?.sizeFormatted ? (
-                                    <HardDrive size={12} className="opacity-80" />
-                                  ) : (
-                                    <Layers size={12} className="opacity-80" />
-                                  )}
-                                  {selectedEpisode.versions.length === 1
-                                    ? selectedEpisode.versions[0]?.sizeFormatted ||
-                                      "1 version"
-                                    : `${selectedEpisode.versions.length} versions`}
-                                </span>
                                 {!selectedEpisode.completed && selectedEpisode.percent > 0 && (
                                   <span className="inline-flex items-center rounded-md bg-primary/20 px-1.5 py-0.5 text-[10px] font-semibold text-white border border-primary/25 tabular-nums">
                                     {Math.round(selectedEpisode.percent)}%
@@ -678,7 +709,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                       />
                     </div>
 
-                    <div className="h-[3.75rem] min-[420px]:h-[4.5rem] shrink-0 overflow-y-auto">
+                    <div className="max-h-[3.75rem] min-[420px]:max-h-[4.5rem] shrink-0 overflow-y-auto">
                       {isLoading && !show?.overview?.trim() ? (
                         <div className="space-y-2 pt-0.5" aria-hidden="true">
                           <Skeleton className="h-3.5 w-full rounded-md bg-white/15" />
@@ -692,7 +723,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                       )}
                     </div>
 
-                    <div className="space-y-3">
+                    <div className="space-y-0.5">
                       <div className="flex items-center justify-between gap-3">
                         <h3 className="text-[11px] font-semibold uppercase tracking-wider text-white/65 drop-shadow-sm">
                           Episodes
@@ -739,7 +770,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                       </div>
 
                       {isLoading ? (
-                        <div className="-mx-2 flex gap-3.5 overflow-x-auto px-2 pt-2 pb-3">
+                        <div className="-mx-2 flex gap-5 overflow-x-auto px-2 pt-2 pb-3">
                           {Array.from({ length: 4 }).map((_, i) => (
                             <div
                               key={i}
@@ -747,9 +778,11 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                             >
                               <div className="relative aspect-video w-full overflow-hidden rounded-xl ring-1 ring-white/10">
                                 <Skeleton className="h-full w-full rounded-none bg-white/12" />
-                                <Skeleton className="absolute top-1.5 left-1.5 h-4 w-8 rounded-md bg-black/50" />
                               </div>
-                              <Skeleton className="h-3.5 w-3/4 rounded-md bg-white/12" />
+                              <div className="flex items-center justify-between gap-2 px-0.5">
+                                <Skeleton className="h-3.5 w-2/3 rounded-md bg-white/12" />
+                                <Skeleton className="h-3 w-10 shrink-0 rounded-md bg-white/10" />
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -758,7 +791,7 @@ export function TvShowSheet({ show, playerProtocol, onClose }: TvShowSheetProps)
                       ) : activeSeason && activeSeason.episodes.length > 0 ? (
                         <div
                           ref={episodeStripRef}
-                          className="-mx-2 flex gap-3.5 overflow-x-auto px-2 pt-2 pb-3 scroll-pl-2 snap-x snap-mandatory"
+                          className="-mx-2 flex gap-5 overflow-x-auto px-2 pt-2 pb-3 scroll-pl-2 scroll-pr-2 snap-x snap-mandatory"
                         >
                           {activeSeason.episodes.map((ep) => {
                             const key = episodeKey(ep);

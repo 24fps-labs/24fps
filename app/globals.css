@@ -95,7 +95,41 @@ body::-webkit-scrollbar,
 }
 
 .contain-card {
-  contain: layout paint style;
+  contain: layout style;
+}
+
+.poster-fade-mask {
+  -webkit-mask-image: linear-gradient(
+    to top,
+    transparent 0%,
+    transparent 5%,
+    rgba(0, 0, 0, 0.25) 24%,
+    black 52%
+  );
+  mask-image: linear-gradient(
+    to top,
+    transparent 0%,
+    transparent 5%,
+    rgba(0, 0, 0, 0.25) 24%,
+    black 52%
+  );
+}
+
+.backdrop-fade-mask {
+  -webkit-mask-image: linear-gradient(
+    to top,
+    transparent 0%,
+    transparent 8%,
+    rgba(0, 0, 0, 0.25) 32%,
+    black 62%
+  );
+  mask-image: linear-gradient(
+    to top,
+    transparent 0%,
+    transparent 8%,
+    rgba(0, 0, 0, 0.25) 32%,
+    black 62%
+  );
 }
 
 .font-display {
