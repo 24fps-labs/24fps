@@ -9,6 +9,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { moveFocusSpatially } from "@/lib/spatial-nav";
 import { cn } from "@/lib/utils";
 
 export interface GenreOption {
@@ -57,7 +58,20 @@ export function GenreFilter({
   return (
     <div className={cn("inline-flex items-center gap-1.5", className)}>
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
+        <DropdownMenuTrigger
+          asChild
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowDown") return;
+            e.preventDefault();
+            const main = e.currentTarget.closest("main");
+            if (main) {
+              moveFocusSpatially(main, "ArrowDown", {
+                excludeInputs: true,
+                skipInvisible: true,
+              });
+            }
+          }}
+        >
           <Button
             variant="outline"
             size="sm"
